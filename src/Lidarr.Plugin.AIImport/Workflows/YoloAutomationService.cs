@@ -100,6 +100,7 @@ public sealed class YoloAutomationService :
     private bool ReconcilePending(CancellationToken cancellationToken)
     {
         var unresolved = false;
+        var succeededAttempts = new List<ApprovalRecord>();
         var pending = _approvals.GetPendingReconciliationAsync(cancellationToken).GetAwaiter().GetResult();
         foreach (var approval in pending)
         {
@@ -111,7 +112,10 @@ public sealed class YoloAutomationService :
                 _logger.Info("AI Import recovery reconciliation approval={0} status={1}",
                     approval.ApprovalId, result.Status);
                 if (result.Status == ImportReconciliationStatus.Succeeded)
+                {
                     ClearReportedUnresolved(approval.ApprovalId);
+                    succeededAttempts.Add(approval);
+                }
                 unresolved |= result.Status != ImportReconciliationStatus.Succeeded;
             }
             catch (Exception exception)
@@ -123,7 +127,29 @@ public sealed class YoloAutomationService :
                         approval.ApprovalId);
             }
         }
+        // Close the small cross-file crash/race window where reconciliation became
+        // durable before the discovery handler persisted or consumed its ownership binding.
+        if (!unresolved)
+        {
+            var succeeded = _approvals.GetReviewHistoryAsync(cancellationToken).GetAwaiter().GetResult()
+                .Where(approval => approval.State == ApprovalState.Succeeded);
+            foreach (var approval in succeededAttempts.Concat(succeeded)
+                         .GroupBy(approval => approval.ApprovalId, StringComparer.Ordinal)
+                         .Select(group => group.Last()))
+                ContinueOwnedDiscovery(approval);
+        }
         return unresolved;
+    }
+
+    private void ContinueOwnedDiscovery(ApprovalRecord approval)
+    {
+        var owner = _discoveryJobs.CompleteReconciledAttempt(
+            approval.ApprovalId, approval.CommandId);
+        if (owner is null) return;
+        var next = _discoveryJobs.Start(owner.ProviderDefinitionId);
+        _logger.Info(
+            "AI Import reconciled pending discovery job {0}; fresh discovery job {1} admitted for remaining work",
+            owner.JobId, next.JobId);
     }
 
     internal static bool ShouldReportUnresolved(string approvalId, string detail)

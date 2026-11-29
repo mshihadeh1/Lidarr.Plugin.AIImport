@@ -338,6 +338,7 @@ public sealed class AiImportConnectorTests
             StopProviderIds.Add(providerDefinitionId);
             return Job;
         }
+        public DiscoveryJobRecord? CompleteReconciledAttempt(string approvalId, int? importCommandId) => null;
     }
 
     private sealed class ThrowingSettingsResolver : IAiImportSettingsResolver

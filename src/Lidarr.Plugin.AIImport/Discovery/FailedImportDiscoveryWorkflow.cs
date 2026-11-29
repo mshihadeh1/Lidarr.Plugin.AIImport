@@ -259,7 +259,9 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                 {
                     return (new AiImportDiscoverResult(
                         analyses.ToArray(), diagnostics.ToArray(), settings.YoloMode,
-                        UnresolvedMutation: true), false, false);
+                        UnresolvedMutation: true,
+                        PendingApprovalId: result.ApprovalId,
+                        PendingImportCommandId: result.CommandId), false, false);
                 }
             }
         }

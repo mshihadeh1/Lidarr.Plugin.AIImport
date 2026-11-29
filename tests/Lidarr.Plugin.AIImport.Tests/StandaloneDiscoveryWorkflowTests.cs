@@ -175,7 +175,8 @@ public sealed class StandaloneDiscoveryWorkflowTests
                 ["second"] = [Source("source-2")]
             },
             new Dictionary<int, IReadOnlyList<ReleaseCandidate>> { [10] = [Release()] });
-        var coordinator = new FakeYoloCoordinator(new YoloImportResult("analysis", "pending", "still running"));
+        var coordinator = new FakeYoloCoordinator(new YoloImportResult(
+            "analysis", "pending", "still running", "approval-owned", 901));
         using var temp = new TempDirectory();
         var settings = Settings(); settings.YoloMode = true;
 
@@ -190,6 +191,8 @@ public sealed class StandaloneDiscoveryWorkflowTests
             Assert.That(coordinator.Calls, Is.EqualTo(1));
             Assert.That(result.Analyses, Has.Count.EqualTo(2));
             Assert.That(result.UnresolvedMutation, Is.True);
+            Assert.That(result.PendingApprovalId, Is.EqualTo("approval-owned"));
+            Assert.That(result.PendingImportCommandId, Is.EqualTo(901));
             Assert.That(result.Diagnostics.Single(x => x.Message.Contains("still running", StringComparison.Ordinal)).IndeterminateCount, Is.Zero);
         });
     }
