@@ -24,15 +24,17 @@ public interface IMusicBrainzResolutionService
 
 public sealed class MusicBrainzResolutionService : IMusicBrainzResolutionService
 {
-    private const decimal MinimumAutomaticConfidence = 0.85m;
     private const string SystemPrompt = """
-        Select the supplied MusicBrainz release that best represents the downloaded album.
+        Select the supplied MusicBrainz release that best accounts for every supplied source file.
         Judge the evidence as a music expert: artist identity, release context, disc/track positions, recording sequence,
         titles, track count, and durations. Minor punctuation, capitalization, Unicode, transliteration, localization,
         romanization, country/date metadata, and small duration differences do not by themselves make a release wrong.
+        The source may be a complete album, a partial album, or one song. Extra tracks on a release are allowed; select
+        the best release when every source file can map to a distinct track. Do not reject the best candidate merely
+        because metadata is cosmetic, evidence is imperfect, or confidence is low. Confidence is advisory, not a gate.
         Prefer an English/Latin-script album and track listing when the request asks for English titles and the editions
-        are otherwise equivalent. Select only a supplied releaseMusicBrainzId. Use notFound when the source is genuinely
-        incomplete, materially conflicts with every candidate, or evidence cannot distinguish non-equivalent editions.
+        are otherwise equivalent. Select only a supplied releaseMusicBrainzId. Use notFound only when no supplied release
+        can account for every source file; never use it merely to request human review or avoid choosing the best match.
         Confidence is between 0 and 1. Give one concise evidence-based explanation without narrating internal deliberation.
         Return only the required JSON object.
         """;
@@ -57,10 +59,10 @@ public sealed class MusicBrainzResolutionService : IMusicBrainzResolutionService
 
         var search = _musicBrainz.SearchAsync(files, settings.MusicBrainzCandidateLimit, CancellationToken.None)
             .GetAwaiter().GetResult();
-        // YOLO imports complete albums. Excluding different track counts before the model call
-        // prevents a plausible title match from authorizing a partial or expanded edition.
+        // The authoritative release must have enough distinct tracks to cover the source,
+        // but a one-song or partial source need not contain the entire release.
         var candidates = search.Candidates
-            .Where(x => x.Tracks.Count == files.Count)
+            .Where(x => x.Tracks.Count >= files.Count)
             .OrderByDescending(x => settings.PreferEnglishMusicBrainzTitles ? EnglishPreferenceScore(x) : 0)
             .ThenByDescending(x => x.SearchScore)
             .ThenBy(x => x.ReleaseMusicBrainzId, StringComparer.Ordinal)
@@ -113,10 +115,6 @@ public sealed class MusicBrainzResolutionService : IMusicBrainzResolutionService
         var selection = ParseSelection(output);
         if (!string.Equals(selection.Status, "selected", StringComparison.Ordinal) || selection.ReleaseMusicBrainzId is null)
             return new MusicBrainzResolutionAttempt(null, $"the model declined to select an edition: {selection.Explanation}");
-        if (selection.Confidence < MinimumAutomaticConfidence)
-            return new MusicBrainzResolutionAttempt(null,
-                $"the model confidence {selection.Confidence:P0} was below the required {MinimumAutomaticConfidence:P0}: {selection.Explanation}");
-
         var selected = candidates.SingleOrDefault(x =>
             string.Equals(x.ReleaseMusicBrainzId, selection.ReleaseMusicBrainzId, StringComparison.OrdinalIgnoreCase));
         if (selected is null)
@@ -133,7 +131,7 @@ public sealed class MusicBrainzResolutionService : IMusicBrainzResolutionService
                 selection.Confidence,
                 selection.Explanation,
                 candidates.Length),
-            $"selected {selected.ReleaseMusicBrainzId} from {candidates.Length} complete candidate(s)");
+            $"selected {selected.ReleaseMusicBrainzId} from {candidates.Length} structurally usable candidate(s)");
     }
 
     private static decimal EnglishPreferenceScore(MusicBrainzReleaseCandidate candidate)

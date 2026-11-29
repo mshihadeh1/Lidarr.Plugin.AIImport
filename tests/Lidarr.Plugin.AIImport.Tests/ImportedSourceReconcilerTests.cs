@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.Json;
+using Lidarr.Plugin.AIImport.Approval;
 using Lidarr.Plugin.AIImport.Filesystem;
 using Lidarr.Plugin.AIImport.Lidarr;
 using NzbDrone.Core.Datastore;
@@ -74,12 +76,71 @@ public sealed class ImportedSourceReconcilerTests
         Assert.That(result, Is.EqualTo(ExistingImportClassification.Indeterminate));
     }
 
+    [Test]
+    public void Durable_rolled_back_audit_suppresses_the_same_tracked_source_without_calling_it_imported()
+    {
+        var fixture = Fixture(destinationInode: 20, history: []);
+        var audit = Audit(fixture.Source, ApprovalState.RolledBack, downloadId: "download-1");
+
+        var result = fixture.Reconciler.Classify(fixture.Source, "download-1", null, [audit]);
+
+        Assert.That(result, Is.EqualTo(ExistingImportClassification.RolledBack));
+    }
+
+    [Test]
+    public void Durable_success_audit_verifies_an_already_imported_untracked_source()
+    {
+        var fixture = Fixture(destinationInode: 20, history: []);
+        const string folder = "/downloads/Artist/Album";
+        var audit = Audit(fixture.Source, ApprovalState.Succeeded, folderPath: folder);
+
+        var result = fixture.Reconciler.Classify(fixture.Source, string.Empty, folder, [audit]);
+
+        Assert.That(result, Is.EqualTo(ExistingImportClassification.AlreadyImported));
+    }
+
+    [Test]
+    public void Changed_source_identity_is_not_suppressed_by_a_rolled_back_audit()
+    {
+        var fixture = Fixture(destinationInode: 20, history: [], sourceAfterInode: 22);
+        var audit = Audit(fixture.Source, ApprovalState.RolledBack, downloadId: "download-1");
+
+        var result = fixture.Reconciler.Classify(fixture.Source, "download-1", null, [audit]);
+
+        Assert.That(result, Is.EqualTo(ExistingImportClassification.Indeterminate));
+    }
+
+    [Test]
+    public void Same_size_rewrite_is_not_suppressed_by_a_rolled_back_audit()
+    {
+        var fixture = Fixture(destinationInode: 20, history: [], sourceMtimeSeconds: 2);
+        var audit = Audit(fixture.Source, ApprovalState.RolledBack, downloadId: "download-1");
+
+        var result = fixture.Reconciler.Classify(fixture.Source, "download-1", null, [audit]);
+
+        Assert.That(result, Is.EqualTo(ExistingImportClassification.Indeterminate));
+    }
+
+    [Test]
+    public void Rollback_link_metadata_changes_do_not_hide_an_unchanged_source()
+    {
+        var fixture = Fixture(destinationInode: 20, history: [], sourceCtimeSeconds: 3, sourceLinks: 1);
+        var audit = Audit(fixture.Source, ApprovalState.RolledBack, downloadId: "download-1");
+
+        var result = fixture.Reconciler.Classify(fixture.Source, "download-1", null, [audit]);
+
+        Assert.That(result, Is.EqualTo(ExistingImportClassification.RolledBack));
+    }
+
     private static TestFixtureData Fixture(
         ulong destinationInode,
         IReadOnlyList<EntityHistory>? history = null,
         ulong? sourceAfterInode = null,
         bool mutateTrackOnSecondRead = false,
-        string? droppedPath = null)
+        string? droppedPath = null,
+        long sourceMtimeSeconds = 1,
+        long sourceCtimeSeconds = 1,
+        ulong sourceLinks = 2)
     {
         const string sourcePath = "/downloads/Artist/Album/01.flac";
         const string importedPath = "/music/Artist/Album/01.flac";
@@ -146,12 +207,34 @@ public sealed class ImportedSourceReconcilerTests
         });
         var sourceReads = 0;
         var identities = new StubIdentities(path => path == sourcePath
-            ? Identity(++sourceReads == 1 ? 20 : sourceAfterInode ?? 20)
+            ? Identity(++sourceReads == 1 ? 20 : sourceAfterInode ?? 20,
+                sourceMtimeSeconds, sourceCtimeSeconds, sourceLinks)
             : path == importedPath ? Identity(destinationInode) : throw new FileNotFoundException());
         return new TestFixtureData(new ImportedSourceReconciler(historyService, mediaFiles, tracks, identities), source);
     }
 
-    private static FileIdentity Identity(ulong inode) => new(1, inode, 123, 1, 0, 1, 0, 0x8000, 1000, 1000, 2);
+    private static FileIdentity Identity(
+        ulong inode,
+        long mtimeSeconds = 1,
+        long ctimeSeconds = 1,
+        ulong links = 2) =>
+        new(1, inode, 123, mtimeSeconds, 0, ctimeSeconds, 0, 0x8000, 1000, 1000, links);
+
+    private static AuditedImportSource Audit(
+        ManualImportItem source,
+        ApprovalState state,
+        string downloadId = "",
+        string? folderPath = null)
+    {
+        var quality = JsonSerializer.SerializeToNode(source.Quality)!.AsObject();
+        var approved = new ApprovedImportFile(
+            "source-1", source.Id, source.Path, 1001, quality, source.IndexerFlags,
+            downloadId, source.Size, Identity(20));
+        var reconciled = new ReconciledImportFile(
+            30, "auth-1", "source-1", 40, 1001, source.Path, 1, 20,
+            "/music/Artist/Album/01.flac", source.Size, quality, source.IndexerFlags, 1, 20);
+        return new AuditedImportSource(state, downloadId, folderPath, approved, reconciled);
+    }
 
     private static T Proxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
     {

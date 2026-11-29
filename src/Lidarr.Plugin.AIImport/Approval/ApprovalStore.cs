@@ -47,6 +47,13 @@ public sealed record ReconciledImportFile(
     ulong DestinationDevice,
     ulong DestinationInode);
 
+internal sealed record AuditedImportSource(
+    ApprovalState State,
+    string DownloadId,
+    string? FolderPath,
+    ApprovedImportFile Approved,
+    ReconciledImportFile Reconciled);
+
 public sealed record ApprovalRecord(
     string ApprovalId,
     string AnalysisId,
@@ -574,6 +581,36 @@ public sealed class ApprovalStore
         }
     }
 
+    internal async Task<IReadOnlyList<AuditedImportSource>> GetImportSourceAuditsAsync(
+        CancellationToken cancellationToken)
+    {
+        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var processLock = await AcquireProcessLockAsync(cancellationToken).ConfigureAwait(false);
+            var result = new List<AuditedImportSource>();
+            foreach (var record in await ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (record.State is not (ApprovalState.Succeeded or ApprovalState.RollbackExecuting or
+                    ApprovalState.RolledBack or ApprovalState.RollbackIndeterminate) ||
+                    record.ReconciledFiles is not { Count: > 0 })
+                    continue;
+                var plan = record.Payload.Deserialize<ApprovedImportPlan>()
+                    ?? throw new InvalidDataException("Approved import audit payload is malformed.");
+                foreach (var reconciled in record.ReconciledFiles)
+                {
+                    var approved = plan.Files.SingleOrDefault(file =>
+                        string.Equals(file.SourceId, reconciled.SourceId, StringComparison.Ordinal))
+                        ?? throw new InvalidDataException("Import audit source evidence is incomplete.");
+                    result.Add(new AuditedImportSource(
+                        record.State, plan.DownloadId, plan.FolderPath, approved, reconciled));
+                }
+            }
+            return result;
+        }
+        finally { _lock.Release(); }
+    }
+
     public async Task<bool> HasConflictingReconciliationEvidenceAsync(
         string approvalId,
         IReadOnlyList<ReconciledImportFile> evidence,
@@ -669,8 +706,9 @@ public sealed class ApprovalStore
             var index = records.FindIndex(record => string.Equals(record.ApprovalId, approvalId, StringComparison.Ordinal));
             if (index < 0) throw new KeyNotFoundException("Import review record was not found.");
             var record = records[index];
-            if (record.State != ApprovalState.Succeeded || record.ReconciledFiles is not { Count: > 0 })
-                throw new ApprovalReplayException("Only a completely reconciled successful import can begin rollback.");
+            if (record.State != ApprovalState.Succeeded || record.ReconciledFiles is not { Count: > 0 } ||
+                record.ActivityCleanupStartedAt is not null && record.ActivityCleanupCompletedAt is null)
+                throw new ApprovalReplayException("Only a completely reconciled successful import with no cleanup in progress can begin rollback.");
             records[index] = record with { State = ApprovalState.RollbackExecuting };
             await WriteAsync(records, cancellationToken).ConfigureAwait(false);
         }

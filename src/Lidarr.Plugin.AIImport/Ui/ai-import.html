@@ -13,24 +13,23 @@
     button{border:1px solid rgba(0,0,0,.25);border-radius:3px;padding:8px 13px;background:var(--lidarr-green);color:white;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:background .15s,transform .05s}button:hover:not(:disabled){background:var(--lidarr-green-bright)}button:active:not(:disabled){transform:translateY(1px)}button.secondary{background:#4d5058;color:white}button.secondary:hover:not(:disabled){background:#5a5e67}button.danger{background:var(--red);color:white}button:disabled{opacity:.48;cursor:not-allowed}
     .progress-panel{padding:18px}.progress-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}.progress-block{min-width:0}.progress-heading{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:7px}.progress-heading strong{font-weight:600}.progress-heading span{color:var(--muted);font-variant-numeric:tabular-nums}.progress-track{height:12px;overflow:hidden;border:1px solid #121317;border-radius:6px;background:var(--surface-inset);box-shadow:inset 0 1px 3px rgba(0,0,0,.55)}.progress-fill{height:100%;width:0;background:linear-gradient(90deg,var(--lidarr-green),#31c77d);border-radius:5px;transition:width .35s ease}.progress-fill.running{position:relative;overflow:hidden}.progress-fill.running::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 25%,rgba(255,255,255,.25) 45%,transparent 65%);animation:activity 1.5s linear infinite}.progress-detail{min-height:21px;margin:8px 0 0;color:var(--muted);overflow-wrap:anywhere}.progress-detail strong{color:var(--text);font-weight:600}@keyframes activity{from{transform:translateX(-100%)}to{transform:translateX(100%)}}@media(prefers-reduced-motion:reduce){.progress-fill{transition:none}.progress-fill.running::after{animation:none}}
     .card{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--amber);border-radius:4px;margin:14px 0;padding:17px;box-shadow:var(--shadow)}.card.proposed{border-left-color:var(--lidarr-green)}.card h2{font-size:17px;font-weight:500;margin:0 0 6px;overflow-wrap:anywhere}.badge{display:inline-block;padding:3px 8px;border-radius:3px;font-size:12px;font-weight:700;background:#4b4e56}.badge.good{background:#17663f;color:#d9ffeb}.badge.warn{background:#6a4f1f;color:#ffe4a5}
-    .notice{box-shadow:none;background:#25272b}.notice.safety{border-left:4px solid var(--blue)}.notice.yolo{border-left:4px solid var(--lidarr-green)}
-    table{width:100%;border-collapse:collapse;margin:12px 0;background:var(--surface-raised)}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase}.confidence{white-space:nowrap}.review{background:var(--surface-inset);border:1px solid var(--border);padding:13px;border-radius:3px;margin-top:12px}.review label{display:block;margin:8px 0}.review input[type=text],.history-panel input[type=text]{width:220px;max-width:100%;background:#17181b;color:var(--text);border:1px solid #555860;border-radius:3px;padding:8px}
-    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#17181b;border:1px solid var(--border);padding:10px;border-radius:3px}.error{color:#ff9da3}.success{color:#8de6b4}.hidden{display:none!important}.candidate-list{margin:8px 0;padding-left:20px}.statusline{margin-top:10px;font-weight:600}.history-meta{display:flex;gap:8px 18px;flex-wrap:wrap;margin:9px 0;color:var(--muted)}details{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}summary{cursor:pointer;color:var(--blue);font-weight:600}.rollback-panel{margin-top:14px;padding:13px;border:1px solid rgba(230,96,103,.5);border-radius:3px;background:rgba(230,96,103,.07)}.rollback-panel p{margin-top:0}.path{font-family:Consolas,"Liberation Mono",monospace;font-size:12px;overflow-wrap:anywhere}
-    @media(max-width:760px){.workspace-shell{padding:12px}.header-inner{padding:12px 14px}.workspace-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}.workspace-tab{padding:10px 4px;font-size:12px}.tab-count{margin-left:3px}.progress-grid{grid-template-columns:1fr}.toolbar button{flex:1 1 auto}.history-panel details{overflow-x:auto}}
+    .notice{box-shadow:none;background:#25272b}.notice.safety{border-left:4px solid var(--blue)}
+    table{width:100%;border-collapse:collapse;margin:12px 0;background:var(--surface-raised)}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase}.history-panel input[type=text]{width:220px;max-width:100%;background:#17181b;color:var(--text);border:1px solid #555860;border-radius:3px;padding:8px}
+    .error{color:#ff9da3}.success{color:#8de6b4}.hidden{display:none!important}.candidate-list{margin:8px 0;padding-left:20px}.statusline{margin-top:10px;font-weight:600}.history-meta{display:flex;gap:8px 18px;flex-wrap:wrap;margin:9px 0;color:var(--muted)}details{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}summary{cursor:pointer;color:var(--blue);font-weight:600}.rollback-panel{margin-top:14px;padding:13px;border:1px solid rgba(230,96,103,.5);border-radius:3px;background:rgba(230,96,103,.07)}.rollback-panel p{margin-top:0}.path{font-family:Consolas,"Liberation Mono",monospace;font-size:12px;overflow-wrap:anywhere}
+    @media(max-width:760px){.workspace-shell{padding:12px}.header-inner{padding:12px 14px}.workspace-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.workspace-tab{padding:10px 4px;font-size:12px}.tab-count{margin-left:3px}.progress-grid{grid-template-columns:1fr}.toolbar button{flex:1 1 auto}.history-panel details{overflow-x:auto}}
   </style>
 </head>
 <body>
 <header class="app-header"><div class="header-inner"><div class="app-mark" aria-hidden="true">AI</div><div><h1>AI Import</h1><p>Verified, hardlink-only album imports</p></div></div></header>
 <main class="workspace-shell">
-  <section class="notice safety"><strong>Safety:</strong> Discovery is read-only unless YOLO mode is enabled. In YOLO, each verified library addition, import, or stale-activity cleanup is processed one at a time with a fresh rediscovery. Manual execution is single-use and never falls back to copying. If an execution response is uncertain, do not retry—use Status and Reconcile.</section>
+  <section class="notice safety"><strong>Safety:</strong> AI Import processes one verified library addition, import, or stale-activity cleanup at a time, with a fresh rediscovery before the next operation. Autonomous decisions are read-only in this workspace. Imports never fall back to copying, and uncertain outcomes are not retried automatically.</section>
   <nav class="workspace-tabs" role="tablist" aria-label="AI Import workspace">
-    <button id="ai-import-tab" class="workspace-tab" role="tab" aria-selected="true" aria-controls="ai-import-panel">AI Import</button>
-    <button id="manual-review-tab" class="workspace-tab" role="tab" aria-selected="false" aria-controls="manual-review-panel">Manual Review <span id="review-count" class="tab-count">0</span></button>
-    <button id="import-history-tab" class="workspace-tab" role="tab" aria-selected="false" aria-controls="import-history-panel">Import History <span id="history-count" class="tab-count">0</span></button>
+    <button id="activity-tab" class="workspace-tab" role="tab" aria-selected="true" aria-controls="activity-panel">Activity <span id="activity-count" class="tab-count">0</span></button>
+    <button id="imported-tab" class="workspace-tab" role="tab" aria-selected="false" aria-controls="imported-panel">Imported <span id="imported-count" class="tab-count">0</span></button>
   </nav>
-  <section id="ai-import-panel" class="tab-panel" role="tabpanel" aria-labelledby="ai-import-tab" tabindex="0">
+  <section id="activity-panel" class="tab-panel" role="tabpanel" aria-labelledby="activity-tab" tabindex="0">
     <section class="toolbar">
-      <button id="discover">Discover failed imports</button>
+      <button id="discover">Run AI Import</button>
       <button id="stop-import" class="danger" disabled>Stop after current operation</button>
       <button id="back" class="secondary">Back to Lidarr</button>
       <span id="connection" class="grow muted">Connecting to Lidarr…</span>
@@ -51,13 +50,10 @@
     </div>
     </section>
     <section id="summary" class="summary hidden"></section>
+    <section id="activity"><div class="empty-state">No AI Import activity yet.</div></section>
   </section>
-  <section id="manual-review-panel" class="tab-panel hidden" role="tabpanel" aria-labelledby="manual-review-tab" tabindex="0">
-    <section class="summary"><div class="section-title"><h2>Albums awaiting review</h2></div><span class="muted">Review AI matches, correct unresolved mappings, and explicitly approve any manual import.</span></section>
-    <section id="results"><div class="empty-state">Run AI Import to find albums that need review.</div></section>
-  </section>
-  <section id="import-history-panel" class="tab-panel hidden" role="tabpanel" aria-labelledby="import-history-tab" tabindex="0">
-    <section class="history-panel"><div class="section-title"><div><h2>AI Import history</h2><span class="muted">Every import made by this plug-in, with the exact Lidarr and filesystem evidence used for validation.</span></div><button id="refresh-history" class="secondary">Refresh</button></div><div id="history" class="muted">Loading…</div></section>
+  <section id="imported-panel" class="tab-panel hidden" role="tabpanel" aria-labelledby="imported-tab" tabindex="0">
+    <section class="history-panel"><div class="section-title"><div><h2>Audited imports</h2><span class="muted">Every import made by this plug-in, with the exact Lidarr and filesystem evidence used for validation.</span></div><button id="refresh-history" class="secondary">Refresh</button></div><div id="history" class="muted">Loading…</div></section>
   </section>
 </main>
 <script>
@@ -69,7 +65,7 @@
   const discoverButton = document.getElementById('discover');
   const stopButton = document.getElementById('stop-import');
   const summary = document.getElementById('summary');
-  const results = document.getElementById('results');
+  const activity = document.getElementById('activity');
   const history = document.getElementById('history');
   const progressPanel = document.getElementById('progress-panel');
   const progressStage = document.getElementById('progress-stage');
@@ -80,20 +76,19 @@
   const albumProgress = document.getElementById('album-progress');
   const albumProgressLabel = document.getElementById('album-progress-label');
   const albumProgressMessage = document.getElementById('album-progress-message');
-  const reviewCount = document.getElementById('review-count');
-  const historyCount = document.getElementById('history-count');
+  const activityCount = document.getElementById('activity-count');
+  const importedCount = document.getElementById('imported-count');
   let apiRoot;
   let apiKey;
   let provider;
 
   const tabs = {
-    ai: [document.getElementById('ai-import-tab'), document.getElementById('ai-import-panel')],
-    manual: [document.getElementById('manual-review-tab'), document.getElementById('manual-review-panel')],
-    history: [document.getElementById('import-history-tab'), document.getElementById('import-history-panel')]
+    activity: [document.getElementById('activity-tab'), document.getElementById('activity-panel')],
+    imported: [document.getElementById('imported-tab'), document.getElementById('imported-panel')]
   };
 
   function activateTab(name, updateHash = true) {
-    const selected = tabs[name] ? name : 'ai';
+    const selected = tabs[name] ? name : 'activity';
     Object.entries(tabs).forEach(([key, [tab, panel]]) => {
       const active = key === selected;
       tab.setAttribute('aria-selected', String(active));
@@ -162,332 +157,9 @@
     });
   }
 
-  function safeActionResult(name, value) {
-    if (!value || typeof value !== 'object') return null;
-    if (name === 'execute') return {
-      commandId: value.commandId,
-      commandStatus: value.commandStatus,
-      authorizationCount: Array.isArray(value.authorizationIds) ? value.authorizationIds.length : 0
-    };
-    if (name === 'status') return {
-      approvalId: value.approvalId,
-      analysisId: value.analysisId,
-      state: value.state,
-      expiresAt: value.expiresAt,
-      commandId: value.commandId,
-      commandStatus: value.commandStatus,
-      outcome: value.outcome
-    };
-    if (name === 'reconcile') return {
-      status: value.status,
-      verifiedFileCount: value.verifiedFileCount,
-      message: value.message
-    };
-    return null;
-  }
-
-  function formatConfidence(value) {
-    return typeof value === 'number' ? `${Math.round(value * 100)}%` : '—';
-  }
-
-  function hasCompleteUniqueMapping(analysis) {
-    const files = analysis.files || [];
-    const mappings = (analysis.proposal && analysis.proposal.tracks) || [];
-    if (!files.length || mappings.length !== files.length) return false;
-    const sourceIds = files.map(x => x.id);
-    const mappedSources = mappings.map(x => x.sourceFileId);
-    const mappedTracks = mappings.map(x => x.trackId);
-    if (new Set(sourceIds).size !== sourceIds.length ||
-        new Set(mappedSources).size !== mappedSources.length ||
-        new Set(mappedTracks).size !== mappedTracks.length ||
-        sourceIds.some(id => !mappedSources.includes(id))) return false;
-    const selected = (analysis.candidates || []).find(x => x.releaseId === analysis.proposal.releaseId);
-    const verifiedTracks = new Set(((selected && selected.tracks) || []).filter(x => !x.hasFile).map(x => x.trackId));
-    return mappedTracks.every(id => verifiedTracks.has(id));
-  }
-
-  function renderMappings(analysis) {
-    const table = element('table');
-    const head = element('thead');
-    const hr = element('tr');
-    ['Source file', 'Lidarr target', 'Confidence'].forEach(x => hr.appendChild(element('th', x)));
-    head.appendChild(hr); table.appendChild(head);
-    const body = element('tbody');
-    const sources = new Map((analysis.files || []).map(x => [x.id, x]));
-    const selected = (analysis.candidates || []).find(x => x.releaseId === analysis.proposal.releaseId);
-    const tracks = new Map(((selected && selected.tracks) || []).map(x => [x.trackId, x]));
-    (analysis.proposal.tracks || []).forEach(mapping => {
-      const row = element('tr');
-      const source = sources.get(mapping.sourceFileId);
-      const target = tracks.get(mapping.trackId);
-      row.appendChild(element('td', source ? source.name : mapping.sourceFileId));
-      row.appendChild(element('td', target ? `Disc ${target.discNumber}, Track ${target.trackNumber}: ${target.title}` : `Track ID ${mapping.trackId}`));
-      row.appendChild(element('td', formatConfidence(mapping.confidence), 'confidence'));
-      body.appendChild(row);
-    });
-    table.appendChild(body);
-    return table;
-  }
-
   function setCardStatus(container, message, kind = '') {
     container.textContent = message;
     container.className = `statusline ${kind}`;
-  }
-
-  function renderLibraryAddition(analysis, card) {
-    const addition = analysis.libraryAddition;
-    if (!addition) return false;
-    const review = element('div', null, 'review');
-    review.appendChild(element('p', `The source tags identify MusicBrainz artist ${addition.artist} (${addition.artistMusicBrainzId}), release group ${addition.album} (${addition.albumMusicBrainzId}), and release ${addition.releaseMusicBrainzId}.`));
-    review.appendChild(element('p', 'This is a separate library mutation. Lidarr will resolve both identities from MusicBrainz, add only this artist and album, and perform no file import until you rediscover, review, approve, and execute.', 'muted'));
-    const root = document.createElement('select');
-    const quality = document.createElement('select');
-    const metadata = document.createElement('select');
-    [[root, 'Select a root folder…'], [quality, 'Select a quality profile…'], [metadata, 'Select a metadata profile…']].forEach(([select, text]) => {
-      const option = document.createElement('option'); option.value = ''; option.textContent = text; select.appendChild(option);
-    });
-    [['Root folder', root], ['Quality profile', quality], ['Metadata profile', metadata]].forEach(([label, select]) => {
-      const row = element('label', `${label}: `); row.appendChild(select); review.appendChild(row);
-    });
-    const acknowledgeLabel = element('label');
-    const acknowledge = document.createElement('input'); acknowledge.type = 'checkbox';
-    acknowledgeLabel.appendChild(acknowledge);
-    acknowledgeLabel.appendChild(document.createTextNode(' I verified the tagged MusicBrainz artist and album identities and approve adding them to Lidarr.'));
-    review.appendChild(acknowledgeLabel);
-    const add = element('button', 'Add verified artist and album'); add.disabled = true;
-    const statusLine = element('div', 'Loading Lidarr folders and profiles…', 'statusline muted');
-    review.appendChild(add); review.appendChild(statusLine); card.appendChild(review);
-    let loaded = false;
-    function updateEnabled() { add.disabled = !(loaded && acknowledge.checked && root.value && quality.value && metadata.value); }
-    acknowledge.addEventListener('change', updateEnabled);
-    Promise.all([api('/rootfolder'), api('/qualityprofile'), api('/metadataprofile')]).then(([roots, qualities, metadataProfiles]) => {
-      roots.filter(value => value.accessible !== false).forEach(value => { const option = document.createElement('option'); option.value = String(value.id); option.textContent = value.path; root.appendChild(option); });
-      qualities.forEach(value => { const option = document.createElement('option'); option.value = String(value.id); option.textContent = value.name; quality.appendChild(option); });
-      metadataProfiles.forEach(value => { const option = document.createElement('option'); option.value = String(value.id); option.textContent = value.name; metadata.appendChild(option); });
-      loaded = root.options.length > 1 && quality.options.length > 1 && metadata.options.length > 1;
-      setCardStatus(statusLine, loaded ? 'Select the destination settings and confirm the MusicBrainz identities.' : 'Lidarr has no usable root folder or profile.', loaded ? '' : 'error');
-      updateEnabled();
-    }).catch(error => setCardStatus(statusLine, `Unable to load Lidarr destination settings: ${error.message}`, 'error'));
-    add.addEventListener('click', async () => {
-      add.disabled = true; acknowledge.disabled = true; root.disabled = true; quality.disabled = true; metadata.disabled = true;
-      setCardStatus(statusLine, 'Resolving and adding the exact MusicBrainz artist and album…');
-      try {
-        const created = await action('add-library', {
-          analysisId: analysis.analysisId,
-          rootFolderId: root.value,
-          qualityProfileId: quality.value,
-          metadataProfileId: metadata.value,
-          libraryConfirmation: 'ADD'
-        });
-        if (created.state === 'partial') {
-          setCardStatus(statusLine, `${created.outcome} No file import occurred. Run Discover to reconcile current Lidarr state before any retry.`, 'error');
-        } else {
-          setCardStatus(statusLine, `Verified Lidarr artist ${created.artistId}, album ${created.albumId}, and release ${created.releaseId}. Run Discover again before mapping or approval.`, 'success');
-        }
-      } catch (error) {
-        setCardStatus(statusLine, `Library addition stopped before a verified completion: ${error.message}. Run Discover before retrying because Lidarr service failures can be non-transactional.`, 'error');
-        acknowledge.disabled = false; root.disabled = false; quality.disabled = false; metadata.disabled = false; updateEnabled();
-      }
-    });
-    return true;
-  }
-
-  function renderManualMapping(analysis, card) {
-    const candidates = (analysis.candidates || []).filter(candidate =>
-      candidate.artistId > 0 && (candidate.tracks || []).some(track => !track.hasFile));
-    if (!(analysis.files || []).length || !candidates.length) return false;
-
-    const review = element('div', null, 'review');
-    review.appendChild(element('p', 'Manual override: choose one verified Lidarr release and map every source file to a unique available track. Confidence is intentionally 0%; your explicit review—not the model—creates the proposal.'));
-    const releaseSelect = document.createElement('select');
-    const releaseBlank = document.createElement('option');
-    releaseBlank.value = ''; releaseBlank.textContent = 'Select a verified release…'; releaseSelect.appendChild(releaseBlank);
-    candidates.forEach(candidate => {
-      const option = document.createElement('option');
-      option.value = String(candidate.releaseId);
-      option.textContent = `${candidate.artist} — ${candidate.title} (release ${candidate.releaseId})`;
-      releaseSelect.appendChild(option);
-    });
-    review.appendChild(releaseSelect);
-    const mappingHost = element('div');
-    review.appendChild(mappingHost);
-    const acknowledgeLabel = element('label');
-    const acknowledge = document.createElement('input'); acknowledge.type = 'checkbox';
-    acknowledgeLabel.appendChild(acknowledge);
-    acknowledgeLabel.appendChild(document.createTextNode(' I manually verified every selected source-to-track mapping and want to create a separate reviewable proposal.'));
-    review.appendChild(acknowledgeLabel);
-    const create = element('button', 'Create manually reviewed proposal'); create.disabled = true;
-    const statusLine = element('div', '', 'statusline');
-    review.appendChild(create); review.appendChild(statusLine);
-    card.appendChild(review);
-    let selectors = [];
-
-    function selectedCandidate() {
-      return candidates.find(candidate => String(candidate.releaseId) === releaseSelect.value);
-    }
-    function mappingsValid() {
-      const values = selectors.map(item => Number(item.select.value));
-      return acknowledge.checked && values.every(value => Number.isInteger(value) && value > 0) && new Set(values).size === values.length;
-    }
-    function updateEnabled() { create.disabled = !mappingsValid(); }
-    function rebuildMappings() {
-      mappingHost.replaceChildren(); selectors = [];
-      const candidate = selectedCandidate();
-      if (!candidate) { updateEnabled(); return; }
-      const tracks = (candidate.tracks || []).filter(track => !track.hasFile);
-      const table = element('table');
-      const head = element('thead'); const hr = element('tr');
-      ['Source file', 'Verified Lidarr target'].forEach(value => hr.appendChild(element('th', value)));
-      head.appendChild(hr); table.appendChild(head);
-      const body = element('tbody');
-      (analysis.files || []).forEach(source => {
-        const row = element('tr'); row.appendChild(element('td', source.name));
-        const cell = element('td'); const select = document.createElement('select');
-        const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Select a track…'; select.appendChild(blank);
-        tracks.forEach(track => {
-          const option = document.createElement('option'); option.value = String(track.trackId);
-          option.textContent = `Disc ${track.discNumber}, Track ${track.trackNumber}: ${track.title}`;
-          select.appendChild(option);
-        });
-        select.addEventListener('change', updateEnabled);
-        cell.appendChild(select); row.appendChild(cell); body.appendChild(row);
-        selectors.push({sourceFileId: source.id, select});
-      });
-      table.appendChild(body); mappingHost.appendChild(table); updateEnabled();
-    }
-    releaseSelect.addEventListener('change', rebuildMappings);
-    acknowledge.addEventListener('change', updateEnabled);
-    rebuildMappings();
-    create.addEventListener('click', async () => {
-      create.disabled = true; acknowledge.disabled = true; releaseSelect.disabled = true;
-      selectors.forEach(item => { item.select.disabled = true; });
-      setCardStatus(statusLine, 'Validating manual mapping against current Lidarr state…');
-      try {
-        const candidate = selectedCandidate();
-        const mappings = selectors.map(item => ({sourceFileId: item.sourceFileId, trackId: Number(item.select.value)}));
-        const mappingsJson = JSON.stringify(mappings);
-        if (mappings.length > 50 || mappingsJson.length > 4096 || encodeURIComponent(mappingsJson).length > 6000)
-          throw new Error('This review exceeds the safe GUI request size. Split the download into smaller albums and rediscover.');
-        const created = await action('manual-map', {
-          analysisId: analysis.analysisId,
-          releaseId: candidate.releaseId,
-          mappings: mappingsJson,
-          reviewConfirmation: 'REVIEW'
-        });
-        const mapped = Object.assign({}, analysis, {
-          analysisId: created.analysisId,
-          proposal: {
-            schemaVersion: 1, status: 'proposed', artistId: candidate.artistId,
-            albumId: candidate.albumId, releaseId: candidate.releaseId, confidence: 0,
-            explanation: 'Explicit human-reviewed source-to-track mapping.',
-            tracks: mappings.map(mapping => Object.assign({confidence: 0}, mapping))
-          },
-          usedLlm: false
-        });
-        card.replaceWith(renderAnalysis(mapped));
-      } catch (error) {
-        setCardStatus(statusLine, `Manual mapping failed: ${error.message}`, 'error');
-        acknowledge.disabled = false; releaseSelect.disabled = false;
-        selectors.forEach(item => { item.select.disabled = false; }); updateEnabled();
-      }
-    });
-    return true;
-  }
-
-  function renderAnalysis(analysis) {
-    const proposed = analysis.proposal && analysis.proposal.status === 'proposed' && hasCompleteUniqueMapping(analysis);
-    const card = element('article', null, `card${proposed ? ' proposed' : ''}`);
-    card.appendChild(element('h2', analysis.title));
-    const badge = element('span', proposed ? 'Proposed' : 'Manual review', `badge ${proposed ? 'good' : 'warn'}`);
-    card.appendChild(badge);
-    card.appendChild(element('span', `  Confidence ${formatConfidence(analysis.proposal.confidence)}`, 'muted'));
-    card.appendChild(element('p', analysis.proposal.explanation));
-
-    const sourceLabel = analysis.folderPath
-      ? `untracked folder ${analysis.folderPath}`
-      : (analysis.downloadId ? `queue download ${analysis.downloadId}` : 'no tracked download');
-    const meta = element('p', `${sourceLabel} · ${(analysis.files || []).length} source file(s) · ${(analysis.candidates || []).length} verified release candidate(s) · ${analysis.usedLlm ? 'LLM ranking used' : 'deterministic only'}`, 'muted');
-    card.appendChild(meta);
-
-    if (!proposed) {
-      const list = element('ul', null, 'candidate-list');
-      (analysis.candidates || []).forEach(c => list.appendChild(element('li', `${c.artist} — ${c.title} (release ${c.releaseId})`)));
-      if (list.children.length) card.appendChild(list);
-      if (!renderLibraryAddition(analysis, card) && !renderManualMapping(analysis, card)) {
-        card.appendChild(element('p', 'No complete verified Lidarr candidate or exact tagged MusicBrainz identity is available. Fix the source metadata or Lidarr match, then discover again.', 'muted'));
-      }
-      return card;
-    }
-
-    card.appendChild(renderMappings(analysis));
-    const review = element('div', null, 'review');
-    const reviewLabel = element('label');
-    const check = document.createElement('input'); check.type = 'checkbox';
-    reviewLabel.appendChild(check);
-    reviewLabel.appendChild(document.createTextNode(' I reviewed every source-to-track mapping above and want to create an expiring approval.'));
-    review.appendChild(reviewLabel);
-    const approve = element('button', 'Approve reviewed mapping'); approve.disabled = true;
-    const statusLine = element('div', '', 'statusline');
-    check.addEventListener('change', () => { approve.disabled = !check.checked; });
-    review.appendChild(approve); review.appendChild(statusLine);
-    card.appendChild(review);
-
-    approve.addEventListener('click', async () => {
-      approve.disabled = true; check.disabled = true;
-      setCardStatus(statusLine, 'Creating approval…');
-      try {
-        const approval = await action('approve', {analysisId: analysis.analysisId});
-        setCardStatus(statusLine, `Approved until ${approval.expiresAt}. Review once more before execution.`, 'success');
-        renderExecution(review, statusLine, approval.approvalId);
-      } catch (error) {
-        setCardStatus(statusLine, `Approval failed: ${error.message}`, 'error');
-        check.disabled = false; approve.disabled = !check.checked;
-      }
-    });
-    return card;
-  }
-
-  function renderExecution(review, statusLine, approvalId) {
-    const block = element('div', null, 'review');
-    block.appendChild(element('p', 'Execution revalidates the entire plan and creates hardlinks only. Type IMPORT to enable execution.'));
-    const confirmation = document.createElement('input'); confirmation.type = 'text'; confirmation.placeholder = 'Type IMPORT'; confirmation.autocomplete = 'off';
-    const execute = element('button', 'Execute hardlink import', 'danger'); execute.disabled = true;
-    const status = element('button', 'Status', 'secondary');
-    const reconcile = element('button', 'Reconcile', 'secondary');
-    const output = element('pre', 'Not executed.');
-    confirmation.addEventListener('input', () => { execute.disabled = confirmation.value !== 'IMPORT'; });
-    block.appendChild(confirmation); block.appendChild(document.createTextNode(' ')); block.appendChild(execute);
-    block.appendChild(document.createTextNode(' ')); block.appendChild(status); block.appendChild(document.createTextNode(' ')); block.appendChild(reconcile); block.appendChild(output);
-    review.appendChild(block);
-
-    async function show(name) {
-      try {
-        const value = await action(name, {approvalId});
-        output.textContent = JSON.stringify(safeActionResult(name, value), null, 2);
-        output.className = '';
-        return true;
-      } catch (error) {
-        output.textContent = `${name} failed: ${error.message}`;
-        output.className = 'error';
-        return false;
-      }
-    }
-    status.addEventListener('click', () => show('status'));
-    reconcile.addEventListener('click', () => show('reconcile'));
-    execute.addEventListener('click', async () => {
-      execute.disabled = true; confirmation.disabled = true;
-      setCardStatus(statusLine, 'Submitting execution request…');
-      try {
-        const value = await action('execute', {approvalId, executeConfirmation: 'IMPORT'});
-        output.textContent = JSON.stringify(safeActionResult('execute', value), null, 2);
-        output.className = '';
-        setCardStatus(statusLine, 'Execution submitted. Verify Status and Reconcile; do not retry execution.', 'success');
-      } catch (error) {
-        setCardStatus(statusLine, 'Execution response failed. Checking durable status; do not retry unless status proves no command was submitted.', 'error');
-        output.textContent = `execute failed: ${error.message}`; output.className = 'error';
-        await show('status');
-      }
-    });
   }
 
   let discoveryMonitor = 0;
@@ -495,39 +167,45 @@
   let discoveryNeedsResume = false;
 
   function renderDiscoveryResult(response) {
-    const analyses = response.analyses || response || [];
-    const diagnostics = response.diagnostics || [];
-    const proposed = analyses.filter(x => x.proposal && x.proposal.status === 'proposed').length;
+    const analyses = Array.isArray(response) ? response : (response && response.analyses) || [];
+    const diagnostics = (response && response.diagnostics) || [];
     summary.className = 'summary';
-    summary.replaceChildren(element('strong', `AI Import found ${analyses.length} album${analyses.length === 1 ? '' : 's'}.`));
-    summary.appendChild(document.createTextNode(` ${proposed} have complete verified mappings; ${analyses.length - proposed} need mapping or metadata review.`));
-    if (diagnostics.length) summary.appendChild(document.createTextNode(` ${diagnostics.length} diagnostic${diagnostics.length === 1 ? '' : 's'} require attention.`));
-    reviewCount.textContent = String(analyses.length + diagnosticGroupCount(diagnostics));
-    if (analyses.length || diagnostics.length) {
-      const openReviews = element('button', 'Open Manual Review', 'secondary');
-      openReviews.style.marginLeft = '12px';
-      openReviews.addEventListener('click', () => activateTab('manual'));
-      summary.appendChild(openReviews);
-    }
-    results.replaceChildren();
+    summary.replaceChildren(element('strong', `AI Import recorded ${analyses.length} album decision${analyses.length === 1 ? '' : 's'}.`));
+    if (diagnostics.length) summary.appendChild(document.createTextNode(` ${diagnostics.length} activity notice${diagnostics.length === 1 ? '' : 's'} require attention.`));
+    activityCount.textContent = String(analyses.length + diagnosticGroupCount(diagnostics));
+    activity.replaceChildren();
     const diagnosticGroups = renderDiagnosticGroups(diagnostics);
-    if (diagnosticGroups) results.appendChild(diagnosticGroups);
-    analyses.forEach(x => results.appendChild(renderAnalysis(x)));
-    if (!analyses.length && !diagnostics.length) results.appendChild(element('div', 'Nothing needs manual review. AI Import did not find any blocked albums or untracked download folders.', 'empty-state'));
+    if (diagnosticGroups) activity.appendChild(diagnosticGroups);
+    analyses.forEach(analysis => activity.appendChild(renderActivityAnalysis(analysis)));
+    if (!analyses.length && !diagnostics.length) activity.appendChild(element('div', 'No blocked albums or untracked download folders were found.', 'empty-state'));
+  }
+
+  function renderActivityAnalysis(analysis) {
+    const status = String(analysis.proposal && analysis.proposal.status || 'observed');
+    const eligible = status === 'proposed';
+    const card = element('article', null, `card${eligible ? ' proposed' : ''}`);
+    const heading = element('div', null, 'section-title');
+    heading.appendChild(element('h2', analysis.title || 'Observed album'));
+    heading.appendChild(element('span', eligible ? 'Verified candidate' : 'No autonomous action', `badge ${eligible ? 'good' : 'warn'}`));
+    card.appendChild(heading);
+    card.appendChild(element('p', analysis.proposal && analysis.proposal.explanation || 'No autonomous decision detail was recorded.', 'muted'));
+    const source = analysis.folderPath || analysis.downloadId || 'unidentified source';
+    card.appendChild(element('p', `${(analysis.files || []).length} source file${(analysis.files || []).length === 1 ? '' : 's'} · ${source}`, 'muted'));
+    return card;
   }
 
   function renderDiagnosticGroups(diagnostics) {
     if (!diagnostics.length) return null;
     const groups = new Map();
     diagnostics.forEach(item => {
-      const key = String(item.message || 'Discovery notice');
+      const key = String(item.message || 'Activity notice');
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     });
     const details = element('details');
     const totalIndeterminate = diagnostics.reduce((sum, item) => sum + Number(item.indeterminateCount || 0), 0);
     details.appendChild(element('summary',
-      `Discovery notices — ${diagnostics.length} item${diagnostics.length === 1 ? '' : 's'}${totalIndeterminate ? ` · ${totalIndeterminate} indeterminate files` : ''}`,
+      `Activity notices — ${diagnostics.length} item${diagnostics.length === 1 ? '' : 's'}${totalIndeterminate ? ` · ${totalIndeterminate} indeterminate files` : ''}`,
       totalIndeterminate ? 'error' : 'muted'));
     details.appendChild(element('p',
       'Expand to review the affected download or folder identifiers and the recorded discovery details.',
@@ -548,7 +226,7 @@
   }
 
   function diagnosticGroupCount(diagnostics) {
-    return new Set(diagnostics.map(item => String(item.message || 'Discovery notice'))).size;
+    return new Set(diagnostics.map(item => String(item.message || 'Activity notice'))).size;
   }
 
   function clampPercent(value) {
@@ -571,24 +249,14 @@
   function renderRunningPreview(preview) {
     const analyses = (preview && preview.analyses) || [];
     const diagnostics = (preview && preview.diagnostics) || [];
-    reviewCount.textContent = String(analyses.length + diagnosticGroupCount(diagnostics));
-    results.replaceChildren();
-    if (analyses.length || diagnostics.length) results.appendChild(element('p',
-      'Read-only results from earlier safe passes remain visible while fresh rediscovery confirms the final current snapshot.',
+    activityCount.textContent = String(analyses.length + diagnosticGroupCount(diagnostics));
+    activity.replaceChildren();
+    if (analyses.length || diagnostics.length) activity.appendChild(element('p',
+      'Read-only activity from earlier safe passes remains visible while fresh rediscovery confirms the current snapshot.',
       'notice muted'));
     const diagnosticGroups = renderDiagnosticGroups(diagnostics);
-    if (diagnosticGroups) results.appendChild(diagnosticGroups);
-    analyses.forEach(analysis => {
-      const card = element('article', null, 'card');
-      const heading = element('div', null, 'section-title');
-      heading.appendChild(element('h2', analysis.title || 'Album awaiting review'));
-      heading.appendChild(element('span', analysis.proposal && analysis.proposal.status || 'review', 'badge warn'));
-      card.appendChild(heading);
-      card.appendChild(element('p', analysis.proposal && analysis.proposal.explanation || 'Matching is still in progress.', 'muted'));
-      card.appendChild(element('p', `${(analysis.files || []).length} source files · ${(analysis.candidates || []).length} verified Lidarr release candidates`, 'muted'));
-      card.appendChild(element('p', 'Read-only preview. Approval controls appear after the fresh snapshot finishes.', 'muted'));
-      results.appendChild(card);
-    });
+    if (diagnosticGroups) activity.appendChild(diagnosticGroups);
+    analyses.forEach(analysis => activity.appendChild(renderActivityAnalysis(analysis)));
   }
 
   function renderJobProgress(job, state) {
@@ -636,7 +304,7 @@
       discoveryNeedsAcknowledgement = false;
       discoveryNeedsResume = false;
       discoverButton.disabled = true;
-      discoverButton.textContent = 'Discover';
+      discoverButton.textContent = 'Run AI Import';
       stopButton.disabled = Boolean(job.stopRequestedAt);
       stopButton.textContent = job.stopRequestedAt ? 'Stop requested…' : 'Stop after current operation';
       summary.className = 'summary';
@@ -647,9 +315,9 @@
       if (preview && ((preview.analyses || []).length || (preview.diagnostics || []).length)) {
         renderRunningPreview(preview);
       } else {
-        reviewCount.textContent = '…';
-        results.replaceChildren(element('div',
-          `AI Import is still scanning${job.progress && job.progress.currentAlbum ? ` ${job.progress.currentAlbum}` : ''}. Manual-review albums appear here as read-only previews once each mapping is validated.`,
+        activityCount.textContent = '…';
+        activity.replaceChildren(element('div',
+          `AI Import is still scanning${job.progress && job.progress.currentAlbum ? ` ${job.progress.currentAlbum}` : ''}. Autonomous decisions appear here as read-only activity once validated.`,
           'empty-state'));
       }
       return true;
@@ -659,7 +327,7 @@
     discoverButton.disabled = false;
     stopButton.disabled = true;
     stopButton.textContent = 'Stop after current operation';
-    discoverButton.textContent = discoveryNeedsAcknowledgement ? 'Acknowledge and start new discovery' : discoveryNeedsResume ? 'Start AI Import again' : 'Discover';
+    discoverButton.textContent = discoveryNeedsAcknowledgement ? 'Acknowledge and run again' : discoveryNeedsResume ? 'Run AI Import again' : 'Run AI Import';
     if (state === 'succeeded' && job.result) {
       renderDiscoveryResult(job.result);
     } else if (state === 'stopped') {
@@ -698,11 +366,11 @@
     discoverButton.disabled = true;
     summary.classList.remove('hidden'); summary.className = 'summary';
     summary.textContent = 'Submitting discovery to the Lidarr server…';
-    results.replaceChildren();
+    activity.replaceChildren();
     try {
       let actionName = 'discover-start';
       if (discoveryNeedsAcknowledgement) {
-        const confirmed = window.confirm('The previous discovery ended indeterminate. Starting again may repeat a YOLO mutation whose outcome is unknown. Review durable import history first. Start a new discovery anyway?');
+        const confirmed = window.confirm('The previous run ended indeterminate. Starting again may repeat an autonomous mutation whose outcome is unknown. Review Imported first. Run AI Import again anyway?');
         if (!confirmed) {
           discoverButton.disabled = false;
           await resumeDiscovery();
@@ -756,7 +424,7 @@
     try {
       const records = (await action('history') || []).slice()
         .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
-      historyCount.textContent = String(records.length);
+      importedCount.textContent = String(records.length);
       history.replaceChildren();
       records.forEach(record => {
         const files = record.files || [];
@@ -771,7 +439,7 @@
         card.appendChild(element('p', `Album ${record.albumId} · release ${record.releaseId} · ${formatDate(record.completedAt || record.createdAt)}`, 'muted'));
         card.appendChild(element('p', record.outcome || 'No outcome recorded.', succeeded ? 'success' : 'muted'));
         const technical = element('details');
-        technical.appendChild(element('summary', 'Technical details and recovery controls'));
+        technical.appendChild(element('summary', 'Technical evidence and audited rollback'));
         const meta = element('div', null, 'history-meta');
         const dateLabel = rolledBack ? 'Completed' : succeeded ? 'Imported' : 'Started';
         meta.appendChild(element('span', `${dateLabel} ${formatDate(record.completedAt || record.createdAt)}`));
@@ -816,7 +484,7 @@
               const result = await action('rollback', {approvalId: record.approvalId, rollbackConfirmation: 'ROLLBACK'});
               setCardStatus(output, result.message, 'success'); await loadHistory();
             } catch (error) {
-              setCardStatus(output, `Rollback response failed. Its outcome may be indeterminate; do not retry. Review Import History and reconcile manually. ${error.message}`, 'error');
+              setCardStatus(output, `Rollback response failed. Its outcome may be indeterminate; do not retry. Review Imported and reconcile outside this workspace. ${error.message}`, 'error');
             }
           });
           rollbackPanel.appendChild(confirmation); rollbackPanel.appendChild(document.createTextNode(' ')); rollbackPanel.appendChild(rollback); rollbackPanel.appendChild(output);
@@ -825,7 +493,7 @@
         card.appendChild(technical);
         history.appendChild(card);
       });
-      if (!records.length) history.appendChild(element('div', 'No AI Import records yet. Completed and rolled-back imports will appear here.', 'empty-state'));
+      if (!records.length) history.appendChild(element('div', 'No audited imports yet. Completed and rolled-back imports will appear here.', 'empty-state'));
     } catch (error) { history.replaceChildren(element('p', `History unavailable: ${error.message}`, 'error')); }
   }
 

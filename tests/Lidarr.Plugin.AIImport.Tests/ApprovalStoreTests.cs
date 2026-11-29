@@ -39,6 +39,39 @@ public sealed class ApprovalStoreTests
     }
 
     [Test]
+    public async Task Rolled_back_source_audit_survives_store_restart_for_scan_suppression()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "approvals.json");
+        var store = new ApprovalStore(path);
+        var (created, evidence) = await CreateReconciledImportAsync(store, "download-1");
+        await store.BeginRollbackAsync(created.ApprovalId, CancellationToken.None);
+        await store.CompleteRollbackAsync(created.ApprovalId, true, "rolled back", CancellationToken.None);
+
+        var audits = await new ApprovalStore(path).GetImportSourceAuditsAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(audits, Has.Count.EqualTo(1));
+            Assert.That(audits[0].State, Is.EqualTo(ApprovalState.RolledBack));
+            Assert.That(audits[0].Approved.SourcePath, Is.EqualTo(evidence.SourcePath));
+            Assert.That(audits[0].Reconciled.SourceInode, Is.EqualTo(evidence.SourceInode));
+        });
+    }
+
+    [Test]
+    public async Task Rollback_cannot_start_while_activity_cleanup_is_unverified()
+    {
+        using var temp = new TempDirectory();
+        var store = new ApprovalStore(Path.Combine(temp.Path, "approvals.json"));
+        var (created, _) = await CreateReconciledImportAsync(store, "download-1");
+        await store.BeginActivityCleanupAsync("download-1", CancellationToken.None);
+
+        Assert.ThrowsAsync<ApprovalReplayException>(() =>
+            store.BeginRollbackAsync(created.ApprovalId, CancellationToken.None));
+    }
+
+    [Test]
     public async Task Waits_for_cross_process_lock_before_reading_state()
     {
         using var temp = new TempDirectory();
@@ -260,6 +293,29 @@ public sealed class ApprovalStoreTests
 
     private static ApprovalAuthorizationBinding Binding(string authorizationId, string sourceId, int trackId) =>
         new(authorizationId, sourceId, trackId, $"/downloads/{sourceId}.flac", 1, (ulong)trackId);
+
+    private static async Task<(CreatedApproval Created, ReconciledImportFile Evidence)> CreateReconciledImportAsync(
+        ApprovalStore store,
+        string downloadId)
+    {
+        var quality = new JsonObject { ["quality"] = new JsonObject { ["id"] = 1 } };
+        var identity = new FileIdentity(1, 2, 123, 1, 0, 1, 0, 0x1A4, 1000, 1000, 2);
+        var plan = new ApprovedImportPlan(
+            "analysis", downloadId, 5, 10, 101, "safety",
+            [new ApprovedImportFile("source-1", 77, "/downloads/track.flac", 1001,
+                quality, 0, downloadId, 123, identity)], "/library");
+        var created = await store.CreateAsync("analysis", JsonSerializer.SerializeToElement(plan),
+            TimeSpan.FromMinutes(15), CancellationToken.None);
+        await store.BeginExecutionAsync(created.ApprovalId, created.Token, "analysis", CancellationToken.None);
+        await store.RecordAuthorizationBindingsAsync(created.ApprovalId,
+            [new ApprovalAuthorizationBinding("auth-1", "source-1", 1001, "/downloads/track.flac", 1, 2)],
+            CancellationToken.None);
+        var evidence = new ReconciledImportFile(
+            30, "auth-1", "source-1", 40, 1001, "/downloads/track.flac", 1, 2,
+            "/library/track.flac", 123, quality, 0, 1, 2);
+        await store.CompleteVerifiedReconciliationAsync(created.ApprovalId, "verified", [evidence], CancellationToken.None);
+        return (created, evidence);
+    }
 
     private sealed class FixedTimeProvider(DateTimeOffset value) : TimeProvider
     {

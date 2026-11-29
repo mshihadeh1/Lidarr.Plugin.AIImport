@@ -27,6 +27,26 @@ public sealed class ApprovalServiceTests
         Assert.That(stillApproved.State, Is.EqualTo(ApprovalState.Approved));
     }
 
+    [Test]
+    public async Task Autonomous_approval_preserves_override_provenance_without_a_confidence_gate()
+    {
+        using var temp = new TempDirectory();
+        var plan = Plan() with { AutomatedOverride = true };
+        var store = new ApprovalStore(Path.Combine(temp.Path, "approvals.json"));
+
+        var created = await new ApprovalService(new MutableProvider(plan), store)
+            .ApproveAsync(plan.AnalysisId, TimeSpan.FromMinutes(15), CancellationToken.None);
+        var approved = (await store.AuthenticateAsync(created.ApprovalId, created.Token, CancellationToken.None))
+            .Payload.Deserialize<ApprovedImportPlan>()!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(approved.AutomatedOverride, Is.True);
+            Assert.That(approved.ReleaseId, Is.EqualTo(plan.ReleaseId));
+            Assert.That(approved.Files.Single().TrackId, Is.EqualTo(plan.Files.Single().TrackId));
+        });
+    }
+
     private static ApprovedImportPlan Plan() => new(
         "analysis", "download", 5, 10, 101, "safety-fingerprint",
         [new ApprovedImportFile("source", 77, "/downloads/track.flac", 1001,

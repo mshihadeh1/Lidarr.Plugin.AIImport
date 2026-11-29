@@ -23,7 +23,12 @@ public sealed record QueueCandidate(int Id, int? AlbumId, string Title, TrackedI
 public sealed record ManualImportScanResult(
     IReadOnlyList<SourceFileCandidate> Files,
     int AlreadyImportedCount,
-    int IndeterminateCount);
+    int IndeterminateCount)
+{
+    public int RolledBackCount { get; init; }
+    public bool FullyVerifiedForCleanup =>
+        Files.Count == 0 && AlreadyImportedCount > 0 && IndeterminateCount == 0 && RolledBackCount == 0;
+}
 
 public sealed record AiImportDiscoveryDiagnostic(
     string DownloadId,

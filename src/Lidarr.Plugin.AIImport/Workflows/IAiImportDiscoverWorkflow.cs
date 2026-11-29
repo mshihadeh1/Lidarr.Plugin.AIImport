@@ -74,7 +74,9 @@ public sealed record AiImportDiscoverResult(
     IReadOnlyList<AiImportDiscoveryDiagnostic> Diagnostics,
     bool YoloMode = false,
     bool YoloContinuation = false,
-    bool UnresolvedMutation = false)
+    bool UnresolvedMutation = false,
+    string? PendingApprovalId = null,
+    int? PendingImportCommandId = null)
 {
     public AiImportDiscoverResult(IReadOnlyList<AiImportAnalysisDto> analyses)
         : this(analyses, [])

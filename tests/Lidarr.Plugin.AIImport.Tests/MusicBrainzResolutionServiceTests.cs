@@ -10,6 +10,39 @@ namespace Lidarr.Plugin.AIImport.Tests;
 public sealed class MusicBrainzResolutionServiceTests
 {
     [Test]
+    public void Autonomous_selection_accepts_the_models_best_partial_release_without_a_confidence_gate()
+    {
+        var releaseId = Guid.NewGuid().ToString("D");
+        var candidate = new MusicBrainzReleaseCandidate(
+            Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), releaseId,
+            "Artist", "Album", "2026", "US", null, 88,
+            [
+                new MusicBrainzTrackCandidate(Guid.NewGuid().ToString("D"), "Wanted Song", 1, 1, 180000),
+                new MusicBrainzTrackCandidate(Guid.NewGuid().ToString("D"), "Another Song", 1, 2, 190000)
+            ]);
+        var model = new CapturingModel(JsonSerializer.Serialize(new
+        {
+            status = "selected",
+            releaseMusicBrainzId = releaseId,
+            confidence = 0.12m,
+            explanation = "Best supplied release for this one-song source."
+        }));
+
+        var result = new MusicBrainzResolutionService(new FakeMusicBrainz([candidate]), model).Resolve(
+            new AiImportSettings { YoloMode = true },
+            [new SourceFileCandidate("source", "01.flac", "Artist", "Album", "Wanted Song", 1, [1], 180000, null, [])]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.Not.Null);
+            Assert.That(result.Result!.Addition.ReleaseMusicBrainzId, Is.EqualTo(releaseId));
+            Assert.That(result.Result.Confidence, Is.EqualTo(0.12m));
+            Assert.That(model.SystemPrompt, Does.Contain("partial"));
+            Assert.That(model.SystemPrompt, Does.Contain("Confidence is advisory"));
+        });
+    }
+
+    [Test]
     public void Prefers_English_titles_without_requiring_exact_text_or_duration_equality()
     {
         var japaneseId = Guid.NewGuid().ToString("D");

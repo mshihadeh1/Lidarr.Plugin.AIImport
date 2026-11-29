@@ -14,6 +14,16 @@ namespace Lidarr.Plugin.AIImport.Tests;
 public sealed class AiImportConnectorTests
 {
     [Test]
+    public void Nonempty_reconcile_response_serializes_with_host_serializer()
+    {
+        var quality = System.Text.Json.Nodes.JsonNode.Parse("{\"quality\":{\"id\":1}}")!.AsObject();
+        var file = new ReconciledImportFile(1, "authorization", "source", 2, 3, "/source", 4, 5, "/destination", 6, quality, 0, 4, 5);
+        var response = AiImportConnector.ReconcileResponse(new ImportReconciliationResult(ImportReconciliationStatus.Succeeded, 1, "verified", [file]));
+        var wire = Newtonsoft.Json.JsonConvert.SerializeObject(response);
+        Assert.That(JsonDocument.Parse(wire).RootElement.GetProperty("Files")[0].GetProperty("QualityJson").GetString(), Is.EqualTo(quality.ToJsonString()));
+    }
+
+    [Test]
     public void Test_redacts_the_configured_api_key_from_errors()
     {
         const string apiKey = "super-secret-key";
@@ -328,6 +338,7 @@ public sealed class AiImportConnectorTests
             StopProviderIds.Add(providerDefinitionId);
             return Job;
         }
+        public DiscoveryJobRecord? CompleteReconciledAttempt(string approvalId, int? importCommandId) => null;
     }
 
     private sealed class ThrowingSettingsResolver : IAiImportSettingsResolver

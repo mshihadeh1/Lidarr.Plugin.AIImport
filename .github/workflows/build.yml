@@ -34,11 +34,14 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            tag="$GITHUB_REF_NAME"
+            # The public v3.0 milestone packages SemVer 3.0.0.
+            if [[ "$tag" == "v3.0" ]]; then tag=v3.0.0; fi
+            if [[ ! "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
               echo "Tag must be strict SemVer prefixed with v" >&2
               exit 2
             fi
-            version="${GITHUB_REF_NAME#v}"
+            version="${tag#v}"
             assembly_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}.0"
           else
             version="0.1.0-ci.${GITHUB_RUN_NUMBER}"
@@ -158,11 +161,10 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          name: ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           body: |
-            Standalone in-process Lidarr AI Import plugin. v2.0.12 groups repetitive discovery notices into collapsible sections and keeps read-only Manual Review previews visible across internal fresh-snapshot YOLO passes. Equivalent English/Latin-script MusicBrainz album and track titles are preferred by default. MusicBrainz matching lets the LLM recognize equivalent editions despite punctuation, capitalization, Unicode, romanization, localization, country/date metadata, or small duration differences. Candidate IDs, exact track count, confidence, current-state mapping, approval, and hardlink reconciliation gates remain mandatory. Fully verified stale Activity entries are ignored and removed from Lidarr tracking without deleting download-client data. No companion service is required.
-
-            YOLO is standing authorization, not reduced validation. It processes one mutation at a time from a fresh snapshot and stops on pending, failed, or indeterminate outcomes. Existing indeterminate records may reconcile after upgrading when their durable native, filesystem, history, track-file, and track-binding evidence is complete. The LLM may select only candidates actually returned by the bounded MusicBrainz client. Ambiguous or incomplete candidate windows, source changes, ownership conflicts, existing destinations, cross-filesystem layouts, and uncertain execution state remain blocking.
+            The workspace has two tabs: Activity for current work and Imported for checking results and rolling back plug-in-created library hardlinks. Verified downloads can leave Lidarr Activity without removing download-client data. The original download is retained. MusicBrainz matching, metadata preparation and import run inside Lidarr. No companion service is required.
 
             Minimum Lidarr Version: 3.1.2.4913
             Exact tested and supported Lidarr Version: 3.1.2.4913; newer versions are not supported by this release.

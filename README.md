@@ -1,14 +1,14 @@
-# Lidarr AI Import v2.0.12
+# Lidarr AI Import v3.0
 
 Standalone AI-assisted strict-hardlink imports for **Lidarr 3.1.2.4913**, with optional unattended MusicBrainz-backed YOLO mode.
 
-The plugin runs inside Lidarr. It does not use a companion service, companion URL, or separate Lidarr credentials. It discovers failed imports, constrains matching to authoritative Lidarr/MusicBrainz metadata, uses explicit per-album approval by default or internal standing-consent approval in YOLO mode, invokes Lidarr's native manual-import pipeline, and permits only verified hardlinks.
+The plug-in runs inside Lidarr. It matches failed downloads against Lidarr/MusicBrainz metadata and uses Lidarr’s native import pipeline with strict hardlinks. No companion service or additional Lidarr credentials are needed.
 
 ## Safety model
 
 - Exact Lidarr compatibility: `3.1.2.4913` only.
 - The LLM may rank only candidates supplied by Lidarr or the bounded MusicBrainz resolver; returned IDs and relationships are revalidated. Confidence is advisory and never authorization.
-- A user may construct a complete mapping only from current server-supplied Lidarr releases and tracks. The server independently validates exhaustiveness, uniqueness, ownership, source freshness, and destination constraints before creating a new reviewable proposal.
+- Source-to-track mappings are independently checked for valid IDs, ownership, source freshness, and destination conflicts.
 - Missing artists/albums are added only through Lidarr's metadata services. Exact tag MBIDs take precedence; YOLO search fallback is bounded, cached, rate-limited, and rejects hidden or ambiguous edition sets.
 - Discovery is read-only.
 - Approval is expiring, single-use, and bound to the current source/Lidarr state.
@@ -46,7 +46,7 @@ The plugin checks these settings again before authorization and command submissi
 
 ### From a GitHub release
 
-Install `Lidarr.Plugin.AIImport-v2.0.12.net8.0.zip` through Lidarr's plugin support, then restart Lidarr.
+Install `Lidarr.Plugin.AIImport-v3.0.0.net8.0.zip` through Lidarr's plugin support, then restart Lidarr.
 
 ### Manual installation
 
@@ -68,7 +68,7 @@ Install `Lidarr.Plugin.AIImport-v2.0.12.net8.0.zip` through Lidarr's plugin supp
    ```
 
 3. Restart Lidarr.
-4. Confirm **System → Plugins** reports `AI Import` version `2.0.12.0`.
+4. Confirm **System → Plugins** reports `AI Import` version `3.0.0.0`.
 5. Configure the exact Media Management settings listed above and restart Lidarr once more.
 
 ## Configure the LLM endpoint
@@ -93,25 +93,13 @@ In **Settings → Connect**, add and save **AI Import**. Configure:
 
 Use **Test** before saving. Endpoint credentials remain in Lidarr's provider settings and are not included in workflow state, prompts, action responses, or logs.
 
-## Using the plugin in Lidarr
+## Using the workspace
 
-1. Open **Settings → Connect → AI Import**.
-2. Press **Open AI Import Workspace**. Lidarr opens an authenticated, same-origin workspace; no shell or separate Lidarr API credentials are needed.
-3. Press **Discover failed imports**. Discovery is read-only. It examines queue entries in `importBlocked` or `importFailed`, and—if "Untracked Download Folders" is configured—it also scans those folders for album folders downloaded outside Lidarr (for example straight into the qBittorrent download path, including files renamed by qBittorrent). Each untracked scan appears as its own reviewable analysis with the source folder shown on the card.
-4. Review each source-to-track mapping. If a low-confidence or `manualReview` result has a current verified Lidarr release candidate, choose exactly one target track for every source and press **Create manually reviewed proposal**. This cannot introduce arbitrary IDs or paths and does not approve or import anything.
-5. For a complete `proposed` result—including a manually constructed proposal—check the review acknowledgement and press **Approve reviewed mapping**. Approval does not link files and expires after 15 minutes.
-6. Review the approved plan again, type `IMPORT`, and press **Execute hardlink import**. This is a distinct, single-use action.
-7. Use **Status** and **Reconcile** to verify the result. Success is not established by command completion alone.
+Open **Settings → Connect → AI Import → Open AI Import Workspace**. **Activity** shows what the server is doing, including checks that prevent a duplicate import. **Imported** shows the plug-in’s audited import history and rollback controls. There is no per-album approval step in the workspace.
 
-The workspace is served by the plugin through Lidarr's authenticated UI resource pipeline. Lidarr `3.1.2.4913` has no public frontend-plugin API, so this integration is intentionally pinned to that exact version.
+With unattended import enabled, the plug-in verifies existing imports before matching the remaining source files. The model selects from actual MusicBrainz/Lidarr candidates. The plug-in rechecks source identity, destination, and ownership before running Lidarr’s import command. It clears a tracked download from Activity only after verifying every source; it does not remove the download from the client. Rollback is limited to the plug-in’s recorded library hardlinks and matching track-file records, not original downloads. An unknown execution outcome must be reconciled, not resubmitted.
 
-### YOLO mode
-
-YOLO mode replaces per-album review with standing consent, not with weaker validation. Blocked/failed tracked downloads trigger discovery, and configured untracked folders are scanned periodically. A complete safe album follows `discover → resolve MusicBrainz if needed → add/refresh Lidarr metadata → map to local IDs → approve internally → authorize one strict-hardlink command → reconcile every file`. Only one album is executed from each fresh discovery snapshot. Pending or interrupted execution blocks new autonomous work while reconciliation continues; it is never automatic retry permission.
-
-MusicBrainz public API requests use an identifying User-Agent, a shared one-request-per-second limiter, bounded transient retries, response-size limits, and caching. The LLM sees only returned candidates. If the bounded search cannot prove that all plausible editions were considered, or more than one edition remains plausible, the album stays in manual review.
-
-Upgrading to v1.1.0 intentionally invalidates analyses created by earlier plugin builds. Restart Lidarr and run **Discover** again before approving anything. Existing executing or indeterminate approvals remain status/reconciliation records; do not retry an uncertain import.
+## Previous releases
 
 v1.1.1 excludes both Lidarr's null-identity existing-library decisions and source rows proven already imported. Suppression requires one matching import-history event, matching current track-file and track bindings, matching quality/size/flags, and identical source/destination device and inode. Contradictory evidence is excluded from approval and shown as requiring reconciliation. The plugin does not delete or clear Lidarr Activity entries; stale rows may remain visible in Lidarr while the plugin ignores them. For an explicitly human-reviewed proposal, Lidarr must still accept the exact source, artist, album, and release without rejections, but its automatic track guess no longer overrides the user's separately validated track selection. Run **Discover** again after upgrading; do not reuse an older analysis.
 
@@ -147,15 +135,7 @@ v2.0.11 incorporates read-only production findings from v2.0.10. A legacy audit 
 
 v2.0.12 groups repetitive discovery notices into collapsible sections and keeps read-only Manual Review previews visible across internal fresh-snapshot YOLO passes. It prefers equivalent English/Latin-script MusicBrainz album and track titles by default. MusicBrainz matching now lets the LLM recognize equivalent editions despite punctuation, capitalization, Unicode, romanization, localization, country/date metadata, or small duration differences, while candidate IDs, exact track count, confidence, current-state mapping, approval, and hardlink reconciliation gates remain mandatory.
 
-### Downloads for artists not yet in Lidarr
 
-When qBittorrent sends a failed/blocked download to Lidarr and every source file has the same valid MusicBrainz artist, release-group, and release tags, discovery offers **Add verified artist and album**. Select an existing accessible Lidarr root folder, quality profile, and metadata profile, review the exact MusicBrainz IDs, and explicitly approve the library addition. The plugin calls Lidarr's own metadata, add, refresh, release-monitoring, and read-back services. It adds or reuses only the exact artist/album, selects only the tagged release, disables searches, and does not import files during this action. Run discovery again, review the resulting Lidarr-backed mapping, create an expiring approval, and execute normally. With **YOLO Mode** enabled, this add-to-library step is performed automatically during discovery and the resulting mapping is promoted to a proposed mapping for your final review.
-
-Lidarr's add services are not transactional. If an add or refresh fails after a write, the workspace reports a **partial** result rather than claiming that nothing changed. Run **Discover** to reconcile current Lidarr state before retrying. Existing artists must use the selected root folder, quality profile, and metadata profile; mismatches are rejected before mutation.
-
-If exact MusicBrainz tags are missing, YOLO may search by consensus artist/album tags and complete track structure. It adds an absent artist only when the bounded MusicBrainz result and LLM selection establish one authoritative release at high confidence. Conflicting tags, incomplete albums, hidden result sets, and ambiguous editions fail closed.
-
-If an execute response is lost or reports `Indeterminate`, do not execute again. Use **Status** and **Reconcile**. `Indeterminate` is never permission to retry automatically.
 
 ## Operational guidance
 
@@ -174,7 +154,7 @@ If an execute response is lost or reports `Indeterminate`, do not execute again.
 
 ```bash
 git submodule update --init --recursive
-VERSION=2.0.12 ./scripts/build.sh
+VERSION=3.0.0 ./scripts/build.sh
 ```
 
 A dirty local verification build requires `ALLOW_DIRTY_BUILD=1` and intentionally does not claim a corresponding-source commit URL. Release packages must be produced from a clean tagged tree.

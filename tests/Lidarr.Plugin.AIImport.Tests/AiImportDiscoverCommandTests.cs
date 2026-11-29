@@ -155,7 +155,9 @@ public sealed class AiImportDiscoverCommandTests
         var command = new AiImportDiscoverCommand { ProviderDefinitionId = 27, JobId = job.JobId };
 
         new AiImportDiscoverCommandHandler(
-            new StubDiscoverWorkflow(new AiImportDiscoverResult([], [], true, UnresolvedMutation: true)),
+            new StubDiscoverWorkflow(new AiImportDiscoverResult(
+                [], [], true, UnresolvedMutation: true,
+                PendingApprovalId: "approval-owned", PendingImportCommandId: 901)),
             new StubResolver(new AiImportSettings { ApiBaseUrl = "https://example.test/v1", Model = "model" }),
             store).Execute(command);
 
@@ -164,6 +166,8 @@ public sealed class AiImportDiscoverCommandTests
             Assert.That(command.Status, Is.EqualTo(AiImportDiscoverStatus.Indeterminate));
             Assert.That(store.GetLatest(27)!.State, Is.EqualTo(DiscoveryJobState.Indeterminate));
             Assert.That(store.GetLatest(27)!.Error, Does.Contain("reconciliation is not yet verified"));
+            Assert.That(store.GetLatest(27)!.PendingApprovalId, Is.EqualTo("approval-owned"));
+            Assert.That(store.GetLatest(27)!.PendingImportCommandId, Is.EqualTo(901));
         });
     }
 

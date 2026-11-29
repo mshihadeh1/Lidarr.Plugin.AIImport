@@ -15,7 +15,7 @@ public sealed record LibraryAdditionRequest(
 public sealed record LibraryAdditionCreatedDto(
     int ArtistId, int AlbumId, int ReleaseId,
     string ArtistMusicBrainzId, string AlbumMusicBrainzId, string ReleaseMusicBrainzId,
-    string State = "complete", string? Outcome = null);
+    string State = "complete", string? Outcome = null, bool Mutated = true);
 
 public interface ILibraryAdditionClient
 {

@@ -73,8 +73,15 @@ public sealed class AiImportDiscoverCommandHandler : IExecute<AiImportDiscoverCo
             {
                 message.Status = AiImportDiscoverStatus.Indeterminate;
                 if (!string.IsNullOrWhiteSpace(message.JobId))
+                {
+                    if (!string.IsNullOrWhiteSpace(message.Result.PendingApprovalId))
+                        _jobs?.BindPendingAttempt(
+                            message.JobId,
+                            message.Result.PendingApprovalId,
+                            message.Result.PendingImportCommandId);
                     _jobs?.MarkIndeterminate(message.JobId,
                         "A Lidarr import crossed the submission boundary, but reconciliation is not yet verified. Automatic retry is forbidden.");
+                }
                 return;
             }
             if (stopRequested()) throw new AiImportStopRequestedException();

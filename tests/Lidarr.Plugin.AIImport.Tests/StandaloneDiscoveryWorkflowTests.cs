@@ -111,6 +111,27 @@ public sealed class StandaloneDiscoveryWorkflowTests
     }
 
     [Test]
+    public void Yolo_does_not_clean_activity_when_scan_mixes_imported_and_rolled_back_sources()
+    {
+        var gateway = new FakeGateway(
+            [new QueueCandidate(1, 10, "mixed", TrackedImportState.ImportFailed, "mixed")],
+            new Dictionary<string, IReadOnlyList<SourceFileCandidate>> { ["mixed"] = [] },
+            new Dictionary<int, IReadOnlyList<ReleaseCandidate>>(),
+            scanCounts: new Dictionary<string, (int Imported, int Indeterminate)> { ["mixed"] = (1, 0) },
+            rolledBackCounts: new Dictionary<string, int> { ["mixed"] = 1 });
+        var settings = Settings();
+        settings.YoloMode = true;
+
+        var result = new FailedImportDiscoveryWorkflow(gateway, new DeterministicMatcher(), null).Discover(settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(gateway.RemovedActivityDownloadIds, Is.Empty);
+            Assert.That(result.Diagnostics.Single().Message, Does.Contain("rolled-back"));
+        });
+    }
+
+    [Test]
     public void Yolo_success_discards_the_old_snapshot_and_rediscovers_before_returning()
     {
         var first = new QueueCandidate(1, 10, "first", TrackedImportState.ImportFailed, "first");
@@ -154,7 +175,8 @@ public sealed class StandaloneDiscoveryWorkflowTests
                 ["second"] = [Source("source-2")]
             },
             new Dictionary<int, IReadOnlyList<ReleaseCandidate>> { [10] = [Release()] });
-        var coordinator = new FakeYoloCoordinator(new YoloImportResult("analysis", "pending", "still running"));
+        var coordinator = new FakeYoloCoordinator(new YoloImportResult(
+            "analysis", "pending", "still running", "approval-owned", 901));
         using var temp = new TempDirectory();
         var settings = Settings(); settings.YoloMode = true;
 
@@ -169,6 +191,8 @@ public sealed class StandaloneDiscoveryWorkflowTests
             Assert.That(coordinator.Calls, Is.EqualTo(1));
             Assert.That(result.Analyses, Has.Count.EqualTo(2));
             Assert.That(result.UnresolvedMutation, Is.True);
+            Assert.That(result.PendingApprovalId, Is.EqualTo("approval-owned"));
+            Assert.That(result.PendingImportCommandId, Is.EqualTo(901));
             Assert.That(result.Diagnostics.Single(x => x.Message.Contains("still running", StringComparison.Ordinal)).IndeterminateCount, Is.Zero);
         });
     }
@@ -419,6 +443,56 @@ public sealed class StandaloneDiscoveryWorkflowTests
     }
 
     [Test]
+    public void Yolo_ambiguous_candidates_use_llm_selection_before_deterministic_fallback()
+    {
+        var alternate = Release() with
+        {
+            Id = 102,
+            ForeignReleaseId = "release-102",
+            Tracks = [new TrackCandidate(1002, "Song", 1, "1", 180000, null, "recording-2", false)]
+        };
+        var gateway = new FakeGateway(
+            [new QueueCandidate(1, 10, "failed", TrackedImportState.ImportFailed, "failed")],
+            new Dictionary<string, IReadOnlyList<SourceFileCandidate>> { ["failed"] = [Source("source-1")] },
+            new Dictionary<int, IReadOnlyList<ReleaseCandidate>> { [10] = [Release(), alternate] });
+        var llm = new StubLlm(new MatchProposal(
+            1, ProposalStatus.Proposed, 5, 10, 102, .20m, "model selected alternate",
+            [new TrackProposal("source-1", 1002, .20m)]));
+        var settings = Settings();
+        settings.YoloMode = true;
+
+        var analysis = new FailedImportDiscoveryWorkflow(gateway, new DeterministicMatcher(), llm)
+            .Discover(settings).Analyses.Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(analysis.UsedLlm, Is.True);
+            Assert.That(analysis.Proposal.ReleaseId, Is.EqualTo(102));
+            Assert.That(analysis.Proposal.Tracks.Single().TrackId, Is.EqualTo(1002));
+            Assert.That(analysis.Proposal.Explanation, Is.EqualTo("model selected alternate"));
+            Assert.That(llm.RankedReleaseIds, Is.EqualTo(new[] { 101, 102 }));
+        });
+    }
+
+    [Test]
+    public void Yolo_weak_complete_mapping_uses_llm_but_incomplete_or_interactive_mapping_does_not()
+    {
+        var complete = new DeterministicResult(
+            DeterministicStatus.ManualReview, null, .40m, [], "weak", [101], 101,
+            [new TrackProposal("source-1", 1001, .72m)]);
+        var incomplete = complete with { BestMappings = [] };
+        var yolo = Settings();
+        yolo.YoloMode = true;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(FailedImportDiscoveryWorkflow.ShouldUseLlm(complete, yolo, 1), Is.True);
+            Assert.That(FailedImportDiscoveryWorkflow.ShouldUseLlm(incomplete, yolo, 1), Is.False);
+            Assert.That(FailedImportDiscoveryWorkflow.ShouldUseLlm(complete, Settings(), 1), Is.False);
+        });
+    }
+
+    [Test]
     public void Yolo_mode_marks_an_already_deterministic_mapping_as_an_automated_override()
     {
         var gateway = new FakeGateway(
@@ -507,6 +581,49 @@ public sealed class StandaloneDiscoveryWorkflowTests
     }
 
     [Test]
+    public void Yolo_already_verified_library_addition_maps_and_imports_remaining_files_without_a_library_rescan()
+    {
+        var queue = new[] { new QueueCandidate(1, null, "first", TrackedImportState.ImportFailed, "first") };
+        var first = TaggedSource("source-1", "11111111-1111-1111-1111-111111111111");
+        var release = Release() with { ForeignReleaseId = first.ReleaseMusicBrainzId };
+        var gateway = new FakeGateway(
+            queue,
+            new Dictionary<string, IReadOnlyList<SourceFileCandidate>>
+            {
+                ["first"] = [first]
+            },
+            new Dictionary<int, IReadOnlyList<ReleaseCandidate>> { [10] = [release] },
+            queueSnapshots: new IReadOnlyList<QueueCandidate>[] { queue, [] });
+        var adder = new FakeYoloAdder
+        {
+            Results = new Queue<LibraryAdditionCreatedDto>(
+            [
+                new(5, 10, 101, first.ArtistMusicBrainzId!, first.AlbumMusicBrainzId!, first.ReleaseMusicBrainzId!,
+                    "complete", "already verified", false)
+            ])
+        };
+        var coordinator = new FakeYoloCoordinator(new YoloImportResult("analysis", "complete", "verified"));
+        using var storeTemp = new TempDirectory();
+        var settings = Settings();
+        settings.YoloMode = true;
+
+        var result = new FailedImportDiscoveryWorkflow(
+            gateway, new DeterministicMatcher(), null,
+            new StandaloneAnalysisStore(Path.Combine(storeTemp.Path, "analyses.json")), adder, null!, coordinator)
+            .Discover(settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(adder.Additions, Has.Count.EqualTo(1));
+            Assert.That(coordinator.Calls, Is.EqualTo(1));
+            Assert.That(coordinator.Analyses.Single().Proposal.ReleaseId, Is.EqualTo(101));
+            Assert.That(coordinator.Analyses.Single().Proposal.Tracks.Single().TrackId, Is.EqualTo(1001));
+            Assert.That(gateway.TrackedDownloadCalls, Is.EqualTo(2), "The verified import should cause the only fresh queue snapshot.");
+            Assert.That(result.Diagnostics.Any(x => x.Message.Contains("already verified", StringComparison.OrdinalIgnoreCase)), Is.True);
+        });
+    }
+
+    [Test]
     public void Yolo_mode_keeps_the_manual_flow_when_the_automated_addition_fails()
     {
         using var temp = new TempDirectory();
@@ -560,6 +677,15 @@ public sealed class StandaloneDiscoveryWorkflowTests
     private static SourceFileCandidate Source(string id) =>
         new(id, "01 - Song.flac", "Artist", "Album", "Song", 1, [1], 180000, null, [], 5, 10);
 
+    private static SourceFileCandidate TaggedSource(string id, string releaseId) => Source(id) with
+    {
+        ArtistId = null,
+        AlbumId = null,
+        ArtistMusicBrainzId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        AlbumMusicBrainzId = releaseId,
+        ReleaseMusicBrainzId = releaseId
+    };
+
     private static ReleaseCandidate Release() =>
         new(10, 101, "Artist", "Album", "release-101", "Album", string.Empty,
             [new TrackCandidate(1001, "Song", 1, "1", 180000, null, "recording-1", false)], 5);
@@ -570,6 +696,7 @@ public sealed class StandaloneDiscoveryWorkflowTests
         IReadOnlyDictionary<int, IReadOnlyList<ReleaseCandidate>> releases,
         IReadOnlySet<string>? vanishedDownloads = null,
         IReadOnlyDictionary<string, (int Imported, int Indeterminate)>? scanCounts = null,
+        IReadOnlyDictionary<string, int>? rolledBackCounts = null,
         IReadOnlyDictionary<string, ManualImportScanResult>? untrackedScans = null,
         IReadOnlyDictionary<string, ManualImportScanResult>? untrackedRescans = null,
         IReadOnlyList<IReadOnlyList<QueueCandidate>>? queueSnapshots = null) : IInProcessLidarrGateway
@@ -596,9 +723,15 @@ public sealed class StandaloneDiscoveryWorkflowTests
         public ManualImportScanResult GetManualImportScan(string downloadId)
         {
             var files = GetManualImports(downloadId);
-            return scanCounts is not null && scanCounts.TryGetValue(downloadId, out var counts)
+            var scan = scanCounts is not null && scanCounts.TryGetValue(downloadId, out var counts)
                 ? new ManualImportScanResult(files, counts.Imported, counts.Indeterminate)
                 : new ManualImportScanResult(files, 0, 0);
+            return scan with
+            {
+                RolledBackCount = rolledBackCounts is not null && rolledBackCounts.TryGetValue(downloadId, out var count)
+                    ? count
+                    : 0
+            };
         }
         public ManualImportScanResult GetUntrackedManualImportScan(string folderPath)
         {
@@ -622,6 +755,7 @@ public sealed class StandaloneDiscoveryWorkflowTests
     private sealed class FakeYoloCoordinator(YoloImportResult result) : IYoloImportCoordinator
     {
         public int Calls { get; private set; }
+        public IReadOnlyList<AiImportAnalysisDto> Analyses { get; private set; } = [];
         public YoloImportResult? ProcessNext(
             IReadOnlyList<AiImportAnalysisDto> analyses,
             Action<AiImportJobProgress>? progress = null,
@@ -629,6 +763,7 @@ public sealed class StandaloneDiscoveryWorkflowTests
             Func<bool>? stopRequested = null)
         {
             Calls++;
+            Analyses = analyses;
             return result with { AnalysisId = analyses[0].AnalysisId };
         }
     }
@@ -638,12 +773,13 @@ public sealed class StandaloneDiscoveryWorkflowTests
         public List<LibraryAdditionDto> Additions { get; } = [];
         public LibraryAdditionCreatedDto Result { get; set; } =
             new(5, 10, 101, "artist-mb", "album-mb", "release-mb", "complete", null);
+        public Queue<LibraryAdditionCreatedDto>? Results { get; set; }
         public Exception? Throw { get; set; }
         public LibraryAdditionCreatedDto TryAddTaggedAlbum(LibraryAdditionDto addition)
         {
             Additions.Add(addition);
             if (Throw is not null) throw Throw;
-            return Result;
+            return Results is { Count: > 0 } ? Results.Dequeue() : Result;
         }
     }
 

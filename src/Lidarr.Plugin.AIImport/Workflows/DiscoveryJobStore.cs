@@ -31,7 +31,9 @@ public sealed record DiscoveryJobRecord(
     AiImportDiscoverResult? Result,
     string? Error,
     AiImportJobProgress? Progress = null,
-    DateTimeOffset? StopRequestedAt = null);
+    DateTimeOffset? StopRequestedAt = null,
+    string? PendingApprovalId = null,
+    int? PendingImportCommandId = null);
 
 public sealed record DiscoveryJobCreateResult(DiscoveryJobRecord Job, bool Created);
 
@@ -89,6 +91,78 @@ public sealed class DiscoveryJobStore
                 throw new InvalidDataException("Discovery job is already bound to another command.");
             return job with { CommandId = commandId };
         });
+
+    public DiscoveryJobRecord BindPendingAttempt(string jobId, string approvalId, int? importCommandId)
+    {
+        if (string.IsNullOrWhiteSpace(jobId)) throw new ArgumentException("Discovery job ID is required.", nameof(jobId));
+        if (string.IsNullOrWhiteSpace(approvalId)) throw new ArgumentException("Approval ID is required.", nameof(approvalId));
+        if (importCommandId is <= 0) throw new ArgumentOutOfRangeException(nameof(importCommandId));
+        lock (_gate)
+        {
+            using var transaction = AcquireFileLock();
+            var jobs = ReadLocked();
+            var matches = jobs.Select((job, index) => (job, index))
+                .Where(item => string.Equals(item.job.JobId, jobId, StringComparison.Ordinal)).ToArray();
+            if (matches.Length != 1) throw new InvalidDataException("Discovery job state is missing or ambiguous.");
+            var current = matches[0].job;
+            if (IsTerminal(current.State))
+                throw new InvalidOperationException("A terminal discovery job cannot acquire a pending attempt.");
+            if (jobs.Any(job => !string.Equals(job.JobId, jobId, StringComparison.Ordinal) &&
+                                string.Equals(job.PendingApprovalId, approvalId, StringComparison.Ordinal)))
+                throw new InvalidDataException("The pending approval is already owned by another discovery job.");
+            if (current.PendingApprovalId is not null &&
+                (!string.Equals(current.PendingApprovalId, approvalId, StringComparison.Ordinal) ||
+                 current.PendingImportCommandId != importCommandId))
+                throw new InvalidDataException("Discovery job is already bound to another pending attempt.");
+            var changed = current with
+            {
+                PendingApprovalId = approvalId,
+                PendingImportCommandId = importCommandId
+            };
+            jobs[matches[0].index] = changed;
+            WriteLocked(jobs);
+            return changed;
+        }
+    }
+
+    public DiscoveryJobRecord? CompleteReconciledAttempt(string approvalId, int? importCommandId)
+    {
+        if (string.IsNullOrWhiteSpace(approvalId)) throw new ArgumentException("Approval ID is required.", nameof(approvalId));
+        if (importCommandId is <= 0) throw new ArgumentOutOfRangeException(nameof(importCommandId));
+        lock (_gate)
+        {
+            using var transaction = AcquireFileLock();
+            var jobs = ReadLocked();
+            var matches = jobs.Select((job, index) => (job, index))
+                .Where(item => string.Equals(item.job.PendingApprovalId, approvalId, StringComparison.Ordinal))
+                .ToArray();
+            if (matches.Length > 1) throw new InvalidDataException("Pending approval ownership is ambiguous.");
+            if (matches.Length == 0) return null;
+            var current = matches[0].job;
+            if (current.State != DiscoveryJobState.Indeterminate || current.StopRequestedAt is not null ||
+                current.PendingImportCommandId is not null && current.PendingImportCommandId != importCommandId)
+                return null;
+
+            var now = _timeProvider.GetUtcNow();
+            var changed = current with
+            {
+                State = DiscoveryJobState.Succeeded,
+                CompletedAt = now,
+                Result = new AiImportDiscoverResult([], [], YoloMode: true),
+                Error = null,
+                PendingImportCommandId = current.PendingImportCommandId ?? importCommandId,
+                Progress = new AiImportJobProgress(
+                    "reconciled", "The pending YOLO import was verified; remaining work will use a fresh discovery job.", 100,
+                    current.Progress?.CurrentAlbum, 100,
+                    current.Progress?.TotalFiles ?? 0, current.Progress?.TotalFiles ?? 0,
+                    current.Progress?.CompletedAlbums ?? 0, now)
+            };
+            jobs[matches[0].index] = changed;
+            Trim(jobs);
+            WriteLocked(jobs);
+            return changed;
+        }
+    }
 
     public DiscoveryJobRecord MarkRunning(string jobId) =>
         Update(jobId, job => IsTerminal(job.State) ? job : job with
@@ -338,6 +412,8 @@ public sealed class DiscoveryJobStore
     {
         if (jobs.Any(job => job is null) ||
             jobs.Where(job => job is not null).Select(job => job!.JobId).Distinct(StringComparer.Ordinal).Count() != jobs.Count ||
+            jobs.Where(job => job?.PendingApprovalId is not null).Select(job => job!.PendingApprovalId)
+                .Distinct(StringComparer.Ordinal).Count() != jobs.Count(job => job?.PendingApprovalId is not null) ||
             jobs.Any(job => job is null || string.IsNullOrWhiteSpace(job.JobId) || job.ProviderDefinitionId <= 0 ||
                             job.JobId.Length != 32 || !job.JobId.All(Uri.IsHexDigit) ||
                             !Enum.IsDefined(job.State) ||
@@ -350,6 +426,9 @@ public sealed class DiscoveryJobStore
                             (IsTerminal(job.State) != (job.CompletedAt is not null)) ||
                             (job.State == DiscoveryJobState.Succeeded && job.Result is null) ||
                             (job.State != DiscoveryJobState.Succeeded && job.Result is not null) ||
+                            (job.PendingApprovalId is not null && string.IsNullOrWhiteSpace(job.PendingApprovalId)) ||
+                            (job.PendingImportCommandId is not null && job.PendingApprovalId is null) ||
+                            (job.PendingImportCommandId is <= 0) ||
                             job.Progress is not null && (!ValidProgress(job.Progress) || job.Progress.UpdatedAt < job.CreatedAt)))
             throw new InvalidDataException("Discovery job state is malformed.");
     }
@@ -434,6 +513,7 @@ public interface IAiImportDiscoveryJobService
     DiscoveryJobRecord RestartAfterStopped(int providerDefinitionId);
     DiscoveryJobRecord? GetLatest(int providerDefinitionId);
     DiscoveryJobRecord RequestStop(int providerDefinitionId);
+    DiscoveryJobRecord? CompleteReconciledAttempt(string approvalId, int? importCommandId);
 }
 
 public sealed class AiImportDiscoveryJobService : IAiImportDiscoveryJobService
@@ -509,6 +589,14 @@ public sealed class AiImportDiscoveryJobService : IAiImportDiscoveryJobService
             return latest.State is DiscoveryJobState.Queued or DiscoveryJobState.Running
                 ? AiImportMutationAdmission.PersistStop(() => _store.RequestStop(latest.JobId))
                 : latest;
+        }
+    }
+
+    public DiscoveryJobRecord? CompleteReconciledAttempt(string approvalId, int? importCommandId)
+    {
+        lock (AdmissionGate)
+        {
+            return _store.CompleteReconciledAttempt(approvalId, importCommandId);
         }
     }
 

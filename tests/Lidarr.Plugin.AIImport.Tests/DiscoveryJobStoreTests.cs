@@ -303,6 +303,61 @@ public sealed class DiscoveryJobStoreTests
     }
 
     [Test]
+    public void Exact_reconciled_yolo_attempt_converges_its_owner_and_uses_normal_admission_for_remaining_work()
+    {
+        using var temp = new TestTempDirectory();
+        var store = new DiscoveryJobStore(Path.Combine(temp.Path, "discovery-jobs.json"));
+        var submitter = new StubSubmitter();
+        var service = new AiImportDiscoveryJobService(store, submitter, new StubResolver());
+        var owner = service.Start(27);
+        store.MarkRunning(owner.JobId);
+        store.BindPendingAttempt(owner.JobId, "approval-owned", 901);
+        store.MarkIndeterminate(owner.JobId, "Pending exact reconciliation.");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(service.CompleteReconciledAttempt("approval-unknown", 901), Is.Null);
+            Assert.That(service.CompleteReconciledAttempt("approval-owned", 902), Is.Null);
+            Assert.That(store.GetLatest(27)!.State, Is.EqualTo(DiscoveryJobState.Indeterminate));
+        });
+
+        var converged = service.CompleteReconciledAttempt("approval-owned", 901);
+        var remaining = service.Start(27);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(converged, Is.Not.Null);
+            Assert.That(converged!.JobId, Is.EqualTo(owner.JobId));
+            Assert.That(converged.State, Is.EqualTo(DiscoveryJobState.Succeeded));
+            Assert.That(converged.PendingApprovalId, Is.EqualTo("approval-owned"));
+            Assert.That(remaining.JobId, Is.Not.EqualTo(owner.JobId));
+            Assert.That(remaining.State, Is.EqualTo(DiscoveryJobState.Queued));
+            Assert.That(submitter.Commands, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void Reconciled_yolo_attempt_never_overrides_its_owners_stop_request()
+    {
+        using var temp = new TestTempDirectory();
+        var store = new DiscoveryJobStore(Path.Combine(temp.Path, "discovery-jobs.json"));
+        var job = store.CreateOrGetActive(27).Job;
+        store.MarkRunning(job.JobId);
+        store.BindPendingAttempt(job.JobId, "approval-stopped", 901);
+        store.RequestStop(job.JobId);
+        store.MarkIndeterminate(job.JobId, "Pending exact reconciliation.");
+
+        var converged = store.CompleteReconciledAttempt("approval-stopped", 901);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(converged, Is.Null);
+            Assert.That(store.GetLatest(27)!.State, Is.EqualTo(DiscoveryJobState.Indeterminate));
+            Assert.That(store.GetLatest(27)!.StopRequestedAt, Is.Not.Null);
+        });
+    }
+
+    [Test]
     public void Receiptless_queued_record_is_indeterminate_until_explicitly_acknowledged()
     {
         using var temp = new TestTempDirectory();
