@@ -122,7 +122,7 @@ public sealed class AiImportConnector : NotificationBase<AiImportSettings>
             "approve" => _standaloneWorkflow.Approve(RequiredQuery(query, "analysisId")),
             "execute" => _standaloneWorkflow.Execute(
                 RequiredQuery(query, "approvalId"), RequiredQuery(query, "executeConfirmation")),
-            "reconcile" => _standaloneWorkflow.Reconcile(RequiredQuery(query, "approvalId")),
+            "reconcile" => ReconcileResponse(_standaloneWorkflow.Reconcile(RequiredQuery(query, "approvalId"))),
             "status" => _standaloneWorkflow.Status(RequiredQuery(query, "approvalId")),
             "history" => _standaloneWorkflow.ReviewImports(),
             "rollback" => _standaloneWorkflow.Rollback(
@@ -130,6 +130,17 @@ public sealed class AiImportConnector : NotificationBase<AiImportSettings>
             _ => throw new ArgumentException("Unknown AI Import action.", nameof(action))
         };
     }
+
+    internal static object ReconcileResponse(Execution.ImportReconciliationResult result) => new
+    {
+        result.Status, result.VerifiedFiles, result.Message,
+        Files = result.Files?.Select(f => new
+        {
+            f.HistoryId, f.SourceId, f.TrackFileId, f.TrackId, f.SourcePath, f.SourceDevice,
+            f.SourceInode, f.ImportedPath, f.Size, QualityJson = f.Quality.ToJsonString(),
+            f.IndexerFlags, f.DestinationDevice, f.DestinationInode
+        }).ToArray()
+    };
 
     private string WorkspaceUrl(IDictionary<string, string> query)
     {
