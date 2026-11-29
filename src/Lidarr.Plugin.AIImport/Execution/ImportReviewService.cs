@@ -14,7 +14,7 @@ public sealed record ImportReviewFileDto(
     string SourcePath,
     string ImportedPath,
     long Size,
-    JsonObject Quality,
+    string QualityJson,
     int IndexerFlags);
 
 public sealed record ImportReviewDto(
@@ -117,7 +117,7 @@ public sealed class ImportReviewService
             trackFiles = LoadAndValidateLidarrState(plan, evidence);
             _mediaFiles.DeleteMany(trackFiles.ToList(), DeleteMediaFileReason.ManualOverride);
 
-            if (_mediaFiles.Get(evidence.Select(file => file.TrackFileId).ToList()).Count != 0 ||
+            if (evidence.Any(file => !TrackFileIsAbsent(file.TrackFileId)) ||
                 evidence.Any(file => File.Exists(file.ImportedPath)) ||
                 evidence.Any(file => _tracks.GetTracksByFileId(file.TrackFileId).Count != 0))
                 throw new InvalidOperationException("Post-verification found remaining destination, track-file, or track binding state.");
@@ -139,6 +139,14 @@ public sealed class ImportReviewService
                 CancellationToken.None).GetAwaiter().GetResult();
             throw new InvalidOperationException("Rollback is indeterminate and must not be retried automatically.", exception);
         }
+    }
+
+    private bool TrackFileIsAbsent(int id)
+    {
+        // The pinned host's batch Get requires every requested row to exist.
+        // Its single-ID Get signals precisely a missing row; other errors propagate.
+        try { _mediaFiles.Get(id); return false; }
+        catch (NzbDrone.Core.Datastore.ModelNotFoundException) { return true; }
     }
 
     private TrackFile[] LoadAndValidateLidarrState(
@@ -170,7 +178,7 @@ public sealed class ImportReviewService
         var plan = DeserializePlan(record);
         var files = (record.ReconciledFiles ?? Array.Empty<ReconciledImportFile>())
             .Select(file => new ImportReviewFileDto(file.HistoryId, file.TrackFileId, file.TrackId,
-                file.SourcePath, file.ImportedPath, file.Size, file.Quality, file.IndexerFlags)).ToArray();
+                file.SourcePath, file.ImportedPath, file.Size, file.Quality.ToJsonString(), file.IndexerFlags)).ToArray();
         var legacy = record.State == ApprovalState.Succeeded && files.Length == 0;
         return new ImportReviewDto(record.ApprovalId, record.AnalysisId, record.State, record.CreatedAt,
             record.CompletedAt, record.RolledBackAt, plan.ArtistId, plan.AlbumId, plan.ReleaseId,

@@ -472,6 +472,24 @@ public sealed class StandaloneDiscoveryWorkflowTests
     }
 
     [Test]
+    public void Yolo_weak_complete_mapping_uses_llm_but_incomplete_or_interactive_mapping_does_not()
+    {
+        var complete = new DeterministicResult(
+            DeterministicStatus.ManualReview, null, .40m, [], "weak", [101], 101,
+            [new TrackProposal("source-1", 1001, .72m)]);
+        var incomplete = complete with { BestMappings = [] };
+        var yolo = Settings();
+        yolo.YoloMode = true;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(FailedImportDiscoveryWorkflow.ShouldUseLlm(complete, yolo, 1), Is.True);
+            Assert.That(FailedImportDiscoveryWorkflow.ShouldUseLlm(incomplete, yolo, 1), Is.False);
+            Assert.That(FailedImportDiscoveryWorkflow.ShouldUseLlm(complete, Settings(), 1), Is.False);
+        });
+    }
+
+    [Test]
     public void Yolo_mode_marks_an_already_deterministic_mapping_as_an_automated_override()
     {
         var gateway = new FakeGateway(

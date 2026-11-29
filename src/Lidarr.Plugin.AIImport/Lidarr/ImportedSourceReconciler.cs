@@ -117,7 +117,8 @@ internal sealed class ImportedSourceReconciler
                 return ExistingImportClassification.Indeterminate;
 
             var sourceBefore = _identities.InspectAsync(source.Path, CancellationToken.None).GetAwaiter().GetResult();
-            if (sourceBefore.Device != audit.Reconciled.SourceDevice ||
+            if (!PersistentIdentityMatches(sourceBefore, audit.Approved.Identity) ||
+                sourceBefore.Device != audit.Reconciled.SourceDevice ||
                 sourceBefore.Inode != audit.Reconciled.SourceInode || sourceBefore.Size != source.Size)
                 return ExistingImportClassification.Indeterminate;
 
@@ -227,6 +228,13 @@ internal sealed class ImportedSourceReconciler
         return track.HasFile && track.TrackFileId == fileId && track.AlbumId == history.AlbumId &&
             track.Artist?.Value?.Id == history.ArtistId;
     }
+
+    private static bool PersistentIdentityMatches(FileIdentity current, FileIdentity approved) =>
+        current.Device == approved.Device && current.Inode == approved.Inode &&
+        current.Size == approved.Size &&
+        current.MtimeSeconds == approved.MtimeSeconds &&
+        current.MtimeNanoseconds == approved.MtimeNanoseconds &&
+        current.Mode == approved.Mode && current.Uid == approved.Uid && current.Gid == approved.Gid;
 
     private static JsonObject ToJson(object value) =>
         JsonSerializer.SerializeToNode(value)?.AsObject() ?? throw new InvalidDataException("Quality evidence is missing.");

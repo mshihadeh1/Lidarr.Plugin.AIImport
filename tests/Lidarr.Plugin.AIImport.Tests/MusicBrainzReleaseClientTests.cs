@@ -40,6 +40,29 @@ public sealed class MusicBrainzReleaseClientTests
     }
 
     [Test]
+    public async Task Candidate_limit_keeps_exact_track_count_evidence_ahead_of_a_higher_scoring_broad_result()
+    {
+        var exactId = Guid.NewGuid();
+        var broadId = Guid.NewGuid();
+        using var handler = new DelegateHandler(request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/release/", StringComparison.Ordinal))
+                return ReleaseResponse(request.RequestUri, exactId);
+            var query = Uri.UnescapeDataString(request.RequestUri.Query);
+            return query.Contains("tracks:2", StringComparison.Ordinal)
+                ? SearchResponse(exactId, 2, 90)
+                : SearchResponse(broadId, 2, 100);
+        });
+        using var http = new HttpClient(handler);
+
+        var result = await new MusicBrainzReleaseClient(http, TimeProvider.System).SearchAsync(
+            [Source("one", "One", 1, "SPECIFIC ALBUM"), Source("two", "Two", 2, "SPECIFIC ALBUM")],
+            1, CancellationToken.None);
+
+        Assert.That(result.Candidates.Single().ReleaseMusicBrainzId, Is.EqualTo(exactId.ToString("D")));
+    }
+
+    [Test]
     public async Task Falls_back_to_album_candidates_that_can_cover_a_single_song_source()
     {
         var releaseId = Guid.NewGuid();

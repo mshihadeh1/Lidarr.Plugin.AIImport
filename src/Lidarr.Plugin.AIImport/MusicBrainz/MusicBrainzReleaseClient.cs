@@ -96,13 +96,24 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
                     return new MusicBrainzSearchResult([], $"a MusicBrainz search exceeded the bounded {MaximumSearchResults}-result window");
                 foreach (var candidate in page.Candidates)
                 {
-                    if (!stageCandidates.TryGetValue(candidate.Id, out var existing) || candidate.Score > existing.Score)
+                    if (!stageCandidates.TryGetValue(candidate.Id, out var existing))
+                    {
                         stageCandidates[candidate.Id] = candidate;
+                    }
+                    else
+                    {
+                        stageCandidates[candidate.Id] = existing with
+                        {
+                            Score = Math.Max(existing.Score, candidate.Score),
+                            Specificity = Math.Max(existing.Specificity, candidate.Specificity)
+                        };
+                    }
                 }
             }
             if (stageCandidates.Count == 0) continue;
             var orderedCandidates = stageCandidates.Values
-                .OrderByDescending(x => x.Score)
+                .OrderByDescending(x => x.Specificity)
+                .ThenByDescending(x => x.Score)
                 .ThenBy(x => x.Id)
                 .Take(limit)
                 .ToArray();
@@ -164,7 +175,8 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
                 if (SearchTrackCount(item) < trackCount) continue;
                 candidates.Add(new SearchCandidate(
                     id,
-                    item.TryGetProperty("score", out var score) && TryReadInt32(score, out var value) ? value : 0));
+                    item.TryGetProperty("score", out var score) && TryReadInt32(score, out var value) ? value : 0,
+                    query.Specificity));
             }
             if (offset + SearchWindow >= totalCount) break;
         }
@@ -174,8 +186,9 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
 
         var unique = candidates
             .GroupBy(x => x.Id)
-            .Select(x => x.OrderByDescending(y => y.Score).First())
-            .OrderByDescending(x => x.Score)
+            .Select(x => new SearchCandidate(x.Key, x.Max(y => y.Score), x.Max(y => y.Specificity)))
+            .OrderByDescending(x => x.Specificity)
+            .ThenByDescending(x => x.Score)
             .ThenBy(x => x.Id)
             .ToArray();
         return new SearchPageResult(expectedTotal ?? 0, false, unique);
@@ -193,7 +206,7 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
                 var query = $"(artist:\"{EscapeQuery(artistVariant)}\" OR artistname:\"{EscapeQuery(artistVariant)}\") AND " +
                             $"(release:\"{EscapeQuery(albumVariant)}\" OR alias:\"{EscapeQuery(albumVariant)}\") AND tracks:{trackCount.ToString(CultureInfo.InvariantCulture)}";
                 if (artistTitle.All(x => !string.Equals(x.Query, query, StringComparison.Ordinal)))
-                    artistTitle.Add(new SearchQuery($"artist+title+tracks:{artistTitle.Count + 1}", query));
+                    artistTitle.Add(new SearchQuery($"artist+title+tracks:{artistTitle.Count + 1}", query, 2));
             }
         }
         var titleOnly = new List<SearchQuery>();
@@ -201,7 +214,7 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
         {
             var query = $"(release:\"{EscapeQuery(albumVariant)}\" OR alias:\"{EscapeQuery(albumVariant)}\") AND tracks:{trackCount.ToString(CultureInfo.InvariantCulture)}";
             if (titleOnly.All(x => !string.Equals(x.Query, query, StringComparison.Ordinal)))
-                titleOnly.Add(new SearchQuery($"title+tracks:{titleOnly.Count + 1}", query));
+                titleOnly.Add(new SearchQuery($"title+tracks:{titleOnly.Count + 1}", query, 2));
         }
         var artistBestMatch = artistTitle.Concat(WithoutTrackCount(artistTitle)).ToArray();
         var titleBestMatch = titleOnly.Concat(WithoutTrackCount(titleOnly)).ToArray();
@@ -217,7 +230,8 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
         static IEnumerable<SearchQuery> WithoutTrackCount(IEnumerable<SearchQuery> queries) =>
             queries.Select(x => new SearchQuery(
                 x.Label.Replace("+tracks", string.Empty, StringComparison.Ordinal),
-                Regex.Replace(x.Query, @"\s+AND tracks:\d+$", string.Empty, RegexOptions.CultureInvariant)));
+                Regex.Replace(x.Query, @"\s+AND tracks:\d+$", string.Empty, RegexOptions.CultureInvariant),
+                1));
 
     }
 
@@ -267,9 +281,9 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
         return Regex.Replace(builder.ToString(), @"\s+", " ", RegexOptions.CultureInvariant).Trim();
     }
 
-    private sealed record SearchQuery(string Label, string Query);
+    private sealed record SearchQuery(string Label, string Query, int Specificity);
     private sealed record SearchQueryStage(string Label, IReadOnlyList<SearchQuery> Queries);
-    private sealed record SearchCandidate(Guid Id, int Score);
+    private sealed record SearchCandidate(Guid Id, int Score, int Specificity);
     private sealed record SearchPageResult(int TotalCount, bool Overflow, IReadOnlyList<SearchCandidate> Candidates);
 
     public async Task<MusicBrainzReleaseCandidate?> GetAsync(Guid releaseId, CancellationToken cancellationToken)

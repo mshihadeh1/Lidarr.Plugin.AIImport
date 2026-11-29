@@ -444,7 +444,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
         var deterministic = _matcher.Match(files, candidates);
         var proposal = ToProposal(deterministic, candidates);
         var usedLlm = false;
-        if (deterministic.Status == DeterministicStatus.NeedsLlm && _llm is not null)
+        if (ShouldUseLlm(deterministic, settings, files.Count) && _llm is not null)
         {
             usedLlm = true;
             Report(progress, "asking-ai", $"AI is ranking verified releases for {title}",
@@ -614,6 +614,17 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
         }
 
         return ManualReview(result.Explanation, result.Confidence);
+    }
+
+    internal static bool ShouldUseLlm(DeterministicResult result, AiImportSettings settings, int sourceFileCount)
+    {
+        if (result.Status == DeterministicStatus.NeedsLlm) return true;
+        return settings.YoloMode &&
+               result.Status == DeterministicStatus.ManualReview &&
+               result.BestReleaseId is > 0 &&
+               result.RankedReleaseIds.Contains(result.BestReleaseId.Value) &&
+               result.BestMappings is { } mappings &&
+               mappings.Count == sourceFileCount;
     }
 
     private static MatchProposal ManualReview(string explanation, decimal confidence = 0m) =>

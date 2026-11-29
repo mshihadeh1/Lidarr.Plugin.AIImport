@@ -47,7 +47,7 @@ public sealed class DeterministicMatcher
             .ThenBy(x => x.Release.Id)
             .ToArray();
         var best = scored[0];
-        if (best.Mappings.Count != files.Count || best.Score < 0.55m)
+        if (best.Mappings.Count != files.Count)
         {
             return Manual("Verified candidates could not map every source file without using an existing library track.", scored.Select(x => x.Release.Id));
         }
