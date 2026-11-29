@@ -58,9 +58,70 @@ public sealed class DirectLibraryAdditionClientTests
         Assert.That(addCalls, Is.Zero, "A settings mismatch must fail before any Lidarr mutation.");
     }
 
+    [Test]
+    public void Already_verified_album_returns_complete_without_refreshing_or_mutating()
+    {
+        var mutations = new List<string>();
+        var artist = new Artist
+        {
+            Id = 7, ForeignArtistId = ArtistMbId, RootFolderPath = "/music",
+            QualityProfileId = 2, MetadataProfileId = 3
+        };
+        var album = new Album
+        {
+            Id = 10, ArtistId = artist.Id, ForeignAlbumId = AlbumMbId,
+            Monitored = true, AnyReleaseOk = false
+        };
+        var release = new AlbumRelease
+        {
+            Id = 101, AlbumId = album.Id, ForeignReleaseId = ReleaseMbId, Monitored = true
+        };
+        var remoteAlbum = new Album
+        {
+            ForeignAlbumId = AlbumMbId,
+            AlbumReleases = new LazyLoaded<List<AlbumRelease>>(
+                [new AlbumRelease { ForeignReleaseId = ReleaseMbId }])
+        };
+        var client = Client(call => call switch
+        {
+            { Service: nameof(IRootFolderService), Method: "Get" } =>
+                new RootFolder { Id = 1, Path = "/music", Accessible = true },
+            { Service: nameof(IQualityProfileService), Method: "Exists" } => true,
+            { Service: nameof(IMetadataProfileService), Method: "Exists" } => true,
+            { Service: nameof(IProvideAlbumInfo), Method: "GetAlbumInfo" } =>
+                Tuple.Create(ArtistMbId, remoteAlbum, new List<ArtistMetadata>()),
+            { Service: nameof(IArtistService), Method: "FindById" or "GetArtist" } => artist,
+            { Service: nameof(IAlbumService), Method: "FindById" } => album,
+            { Service: nameof(IReleaseService), Method: "GetReleasesByAlbum" } => new List<AlbumRelease> { release },
+            { Service: nameof(ITrackService), Method: "GetTracksByRelease" } => new List<Track> { new() { Id = 1001 } },
+            { Service: nameof(IAddAlbumService) or nameof(IRefreshAlbumService), Method: var method } =>
+                RecordMutation(mutations, method),
+            { Service: nameof(IAlbumService), Method: "UpdateAlbum" } =>
+                RecordMutation(mutations, call.Method),
+            { Service: nameof(IReleaseService), Method: "SetMonitored" } =>
+                RecordMutation(mutations, call.Method),
+            _ => throw new AssertionException($"Unexpected call {call.Service}.{call.Method}")
+        });
+
+        var result = client.EnsureAlbum(Request());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.State, Is.EqualTo("complete"));
+            Assert.That(result.Mutated, Is.False);
+            Assert.That(mutations, Is.Empty);
+        });
+    }
+
     private static object? CountAndReturn(ref int count)
     {
         count++;
+        return null;
+    }
+
+    private static object? RecordMutation(List<string> mutations, string method)
+    {
+        mutations.Add(method);
         return null;
     }
 

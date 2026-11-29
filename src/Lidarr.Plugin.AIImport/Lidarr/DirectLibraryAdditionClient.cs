@@ -88,6 +88,21 @@ public sealed class DirectLibraryAdditionClient : ILibraryAdditionClient
             if (existingAlbum is not null)
                 ValidateAlbumOwner(existingAlbum, artistMusicBrainzId);
 
+            if (existingAlbum is { Monitored: true, AnyReleaseOk: false })
+            {
+                var verifiedRelease = GetVerifiedRelease(existingAlbum, releaseMusicBrainzId);
+                if (verifiedRelease is not null)
+                {
+                    var verifiedArtist = _artists.GetArtist(existingAlbum.ArtistId);
+                    ValidateArtistSettings(verifiedArtist, expectedRoot, request);
+                    return new LibraryAdditionCreatedDto(
+                        verifiedArtist.Id, existingAlbum.Id, verifiedRelease.Id,
+                        artistMusicBrainzId, albumMusicBrainzId, releaseMusicBrainzId,
+                        "complete", "The exact MusicBrainz album and release were already verified in Lidarr; no library change was needed.",
+                        Mutated: false);
+                }
+            }
+
             var mutationStarted = false;
             try
             {
@@ -177,15 +192,23 @@ public sealed class DirectLibraryAdditionClient : ILibraryAdditionClient
         ValidateAlbumOwner(album, artistMusicBrainzId);
         var artist = _artists.GetArtist(album.ArtistId);
         ValidateArtistSettings(artist, expectedRoot, request);
-        var monitored = _releases.GetReleasesByAlbum(album.Id).Where(x => x.Monitored).ToArray();
-        if (monitored.Length != 1 ||
-            !string.Equals(monitored[0].ForeignReleaseId, releaseMusicBrainzId, StringComparison.OrdinalIgnoreCase) ||
-            _tracks.GetTracksByRelease(monitored[0].Id).Count == 0)
+        var release = GetVerifiedRelease(album, releaseMusicBrainzId);
+        if (release is null)
             throw new InvalidDataException("Lidarr did not reconcile the exact tagged release and its tracks.");
         return new LibraryAdditionCreatedDto(
-            artist.Id, album.Id, monitored[0].Id,
+            artist.Id, album.Id, release.Id,
             artistMusicBrainzId, albumMusicBrainzId, releaseMusicBrainzId,
             "complete", "The exact MusicBrainz artist, album, release, and tracks were verified in Lidarr.");
+    }
+
+    private AlbumRelease? GetVerifiedRelease(Album album, string releaseMusicBrainzId)
+    {
+        var monitored = _releases.GetReleasesByAlbum(album.Id).Where(x => x.Monitored).ToArray();
+        return monitored.Length == 1 &&
+               string.Equals(monitored[0].ForeignReleaseId, releaseMusicBrainzId, StringComparison.OrdinalIgnoreCase) &&
+               _tracks.GetTracksByRelease(monitored[0].Id).Count > 0
+            ? monitored[0]
+            : null;
     }
 
     private void ValidateAlbumOwner(Album album, string artistMusicBrainzId)

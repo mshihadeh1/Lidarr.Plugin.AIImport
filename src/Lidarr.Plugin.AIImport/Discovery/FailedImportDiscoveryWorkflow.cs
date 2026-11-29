@@ -177,7 +177,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                     ReportPreview(progress, analyses, diagnostics, settings.YoloMode,
                         Math.Max(queuePercent, 30), item.Title, completedAlbums);
                 }
-                else if (scan.Files.Count == 0 && scan.AlreadyImportedCount > 0 && scan.IndeterminateCount == 0)
+                else if (scan.FullyVerifiedForCleanup)
                 {
                     if (settings.YoloMode && allowMutation)
                     {
@@ -221,7 +221,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
             completedAlbums: completedAlbums);
         ThrowIfStopRequested(stopRequested);
         var libraryOutcome = settings.YoloMode && allowMutation && !automationHalted
-            ? ApplyYoloMode(analyses, settings, diagnostics, stopRequested)
+            ? ApplyYoloMode(analyses, settings, diagnostics, progress, completedAlbums, stopRequested)
             : YoloMutationOutcome.None;
         if (libraryOutcome == YoloMutationOutcome.Mutated)
         {
@@ -422,13 +422,15 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
     {
         var files = scan.Files;
         var sourceId = string.IsNullOrWhiteSpace(downloadId) ? folderPath ?? string.Empty : downloadId;
-        diagnostic = scan.AlreadyImportedCount == 0 && scan.IndeterminateCount == 0
+        diagnostic = scan.AlreadyImportedCount == 0 && scan.IndeterminateCount == 0 && scan.RolledBackCount == 0
             ? null
             : new AiImportDiscoveryDiagnostic(
                 sourceId,
                 scan.AlreadyImportedCount,
                 scan.IndeterminateCount,
-                scan.IndeterminateCount == 0
+                scan.RolledBackCount > 0
+                    ? "Files from a rolled-back import were excluded; Lidarr activity cleanup is not allowed for this mixed source."
+                    : scan.IndeterminateCount == 0
                     ? "Files already imported as verified hardlinks were excluded."
                     : "Files with contradictory import evidence were excluded and require Lidarr reconciliation.");
         if (files.Count == 0) return null;
@@ -662,12 +664,15 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
         List<AiImportAnalysisDto> analyses,
         AiImportSettings settings,
         List<AiImportDiscoveryDiagnostic> diagnostics,
+        Action<AiImportJobProgress>? progress,
+        int completedAlbums,
         Func<bool>? stopRequested)
     {
         if (_yolo is null) return YoloMutationOutcome.None;
 
-        foreach (var analysis in analyses)
+        for (var index = 0; index < analyses.Count; index++)
         {
+            var analysis = analyses[index];
             var addition = analysis.LibraryAddition;
             if (addition is null) continue;
             var sourceId = string.IsNullOrWhiteSpace(analysis.DownloadId) ? analysis.FolderPath ?? string.Empty : analysis.DownloadId;
@@ -681,6 +686,39 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                         sourceId, 0, 0,
                         $"YOLO mode: {created.Outcome ?? "automatic library addition did not complete"}. Automatic processing stopped."));
                     return YoloMutationOutcome.Halted;
+                }
+                if (!created.Mutated)
+                {
+                    var scan = string.Equals(analysis.SourceKind, AiImportSourceKinds.Folder, StringComparison.Ordinal)
+                        ? _gateway.GetUntrackedManualImportScan(analysis.FolderPath
+                            ?? throw new InvalidDataException("The verified folder analysis no longer has a source path."))
+                        : _gateway.GetManualImportScan(analysis.DownloadId);
+                    var refreshed = AnalyzeScan(
+                        scan,
+                        analysis.DownloadId,
+                        analysis.FolderPath,
+                        analysis.SourceKind,
+                        analysis.Title,
+                        created.AlbumId,
+                        settings,
+                        out var refreshDiagnostic,
+                        progress,
+                        62,
+                        completedAlbums);
+                    if (refreshDiagnostic is not null) diagnostics.Add(refreshDiagnostic);
+                    if (refreshed is null || refreshed.Proposal.Status != ProposalStatus.Proposed ||
+                        refreshed.Proposal.AlbumId != created.AlbumId ||
+                        refreshed.Proposal.ReleaseId != created.ReleaseId ||
+                        refreshed.LibraryAddition is not null)
+                    {
+                        diagnostics.Add(new AiImportDiscoveryDiagnostic(sourceId, 0, 0,
+                            $"YOLO mode: {created.Outcome ?? "the exact library entities were already verified"}, but the remaining files could not be mapped to that verified release. Automatic processing stopped."));
+                        return YoloMutationOutcome.Halted;
+                    }
+                    analyses[index] = refreshed;
+                    diagnostics.Add(new AiImportDiscoveryDiagnostic(sourceId, 0, 0,
+                        $"YOLO mode: {created.Outcome ?? "the exact library entities were already verified; no library change was needed"}. Mapped the remaining files to the verified release and continuing to import without a library rescan."));
+                    return YoloMutationOutcome.None;
                 }
                 diagnostics.Add(new AiImportDiscoveryDiagnostic(sourceId, 0, 0,
                     "YOLO mode: verified library addition completed; discarding the full snapshot and rediscovering."));

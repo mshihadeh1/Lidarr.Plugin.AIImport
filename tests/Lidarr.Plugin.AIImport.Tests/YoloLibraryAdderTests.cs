@@ -54,6 +54,39 @@ public sealed class YoloLibraryAdderTests
         });
     }
 
+    [Test]
+    public void Forwards_model_selected_musicbrainz_ids_without_rewriting_them()
+    {
+        const string exactArtist = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+        const string exactAlbum = "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB";
+        const string exactRelease = "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC";
+        var root = new RootFolder { Id = 6, Path = "/media/Music", Accessible = true };
+        var quality = new QualityProfile { Id = 7, Name = "Configured" };
+        var metadata = new MetadataProfile { Id = 8, Name = "Configured" };
+        var client = new CapturingLibraryAdditionClient();
+        var adder = new YoloLibraryAdder(
+            Proxy<IArtistService>(call => call.Method == "FindById" ? null : Unexpected(call)),
+            Proxy<IRootFolderService>(call => call.Method == "Get" ? root : Unexpected(call)),
+            Proxy<IQualityProfileService>(call => call.Method == "All" ? new List<QualityProfile> { quality } : Unexpected(call)),
+            Proxy<IMetadataProfileService>(call => call.Method == "All" ? new List<MetadataProfile> { metadata } : Unexpected(call)),
+            client);
+        var settings = new AiImportSettings
+        {
+            YoloRootFolderId = root.Id,
+            YoloQualityProfileId = quality.Id,
+            YoloMetadataProfileId = metadata.Id
+        };
+
+        adder.TryAddTaggedAlbum(new LibraryAdditionDto(exactArtist, exactAlbum, exactRelease, "Artist", "Album"), settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.Request!.ArtistMusicBrainzId, Is.EqualTo(exactArtist));
+            Assert.That(client.Request.AlbumMusicBrainzId, Is.EqualTo(exactAlbum));
+            Assert.That(client.Request.ReleaseMusicBrainzId, Is.EqualTo(exactRelease));
+        });
+    }
+
     private static object? Unexpected(Invocation call) =>
         throw new AssertionException($"Unexpected call {call.Service}.{call.Method}");
 

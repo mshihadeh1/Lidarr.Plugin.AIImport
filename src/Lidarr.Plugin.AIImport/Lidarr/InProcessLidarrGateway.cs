@@ -127,16 +127,21 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
             _manualImports.GetMediaFiles(path, downloadId, artist, FilterFilesType.None, false).ToArray());
         var pending = new List<ManualImportItem>();
         var alreadyImported = 0;
+        var rolledBack = 0;
         var indeterminate = 0;
+        var audits = _approvals.GetImportSourceAuditsAsync(CancellationToken.None).GetAwaiter().GetResult();
         foreach (var file in FilterPendingDownloadFiles(files, downloadId))
         {
-            switch (_importedSources.Classify(file, downloadId))
+            switch (_importedSources.Classify(file, downloadId, null, audits))
             {
                 case ExistingImportClassification.Pending:
                     pending.Add(file);
                     break;
                 case ExistingImportClassification.AlreadyImported:
                     alreadyImported++;
+                    break;
+                case ExistingImportClassification.RolledBack:
+                    rolledBack++;
                     break;
                 case ExistingImportClassification.Indeterminate:
                     indeterminate++;
@@ -183,7 +188,10 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
             throw new InvalidDataException("Lidarr returned duplicate manual-import source identities.");
         }
 
-        return new ManualImportScanResult(result, alreadyImported, indeterminate);
+        return new ManualImportScanResult(result, alreadyImported, indeterminate)
+        {
+            RolledBackCount = rolledBack
+        };
     }
 
     public ManualImportScanResult GetUntrackedManualImportScan(string folderPath)
@@ -197,13 +205,39 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
             throw new DirectoryNotFoundException("The scan folder no longer exists.");
         }
 
-        var result = LidarrDatabaseBusyRetry.Execute(() =>
+        var files = LidarrDatabaseBusyRetry.Execute(() =>
                 _manualImports.GetMediaFiles(folderPath, null, null, FilterFilesType.None, false).ToArray())
             // Lidarr includes existing library decisions when IncludeExisting is true.
             // An untracked-folder scan may consume only files physically returned from
             // the requested folder, never sibling downloads or library destinations.
             .Where(x => IsSourceInsideScanFolder(folderPath, x.Path))
             .Where(x => string.IsNullOrWhiteSpace(x.DownloadId))
+            .ToArray();
+        var pending = new List<ManualImportItem>();
+        var alreadyImported = 0;
+        var rolledBack = 0;
+        var indeterminate = 0;
+        var audits = _approvals.GetImportSourceAuditsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        foreach (var file in files)
+        {
+            switch (_importedSources.Classify(file, string.Empty, folderPath, audits))
+            {
+                case ExistingImportClassification.Pending:
+                    pending.Add(file);
+                    break;
+                case ExistingImportClassification.AlreadyImported:
+                    alreadyImported++;
+                    break;
+                case ExistingImportClassification.RolledBack:
+                    rolledBack++;
+                    break;
+                case ExistingImportClassification.Indeterminate:
+                    indeterminate++;
+                    break;
+            }
+        }
+
+        var result = pending
             .Select(file =>
             {
                 var tags = file.Tags;
@@ -244,7 +278,10 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
             throw new InvalidDataException("Lidarr returned duplicate manual-import source identities.");
         }
 
-        return new ManualImportScanResult(result, 0, 0);
+        return new ManualImportScanResult(result, alreadyImported, indeterminate)
+        {
+            RolledBackCount = rolledBack
+        };
     }
 
     internal static bool IsSourceInsideScanFolder(string folderPath, string sourcePath)
@@ -360,7 +397,7 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
             throw new InvalidOperationException("Tracked download identity is incomplete before cleanup.");
         var initialState = tracked.State;
         var scan = GetManualImportScan(downloadId);
-        if (scan.Files.Count != 0 || scan.AlreadyImportedCount == 0 || scan.IndeterminateCount != 0)
+        if (!scan.FullyVerifiedForCleanup)
             throw new InvalidOperationException("A fresh scan did not classify every source as an already-imported verified hardlink.");
         var current = LidarrDatabaseBusyRetry.Execute(() => _trackedDownloads.Find(downloadId))
             ?? throw new InvalidOperationException("The tracked download disappeared during cleanup verification.");

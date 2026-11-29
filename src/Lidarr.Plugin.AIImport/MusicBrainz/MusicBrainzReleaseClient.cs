@@ -65,7 +65,7 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
         _httpClient.Timeout = TimeSpan.FromSeconds(30);
         if (!_httpClient.DefaultRequestHeaders.UserAgent.Any())
         {
-            _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Lidarr.Plugin.AIImport", "2.0.12"));
+            _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Lidarr.Plugin.AIImport", "3.0.0"));
             _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("(https://github.com/mshihadeh1/Lidarr.Plugin.AIImport)"));
         }
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -101,29 +101,28 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
                 }
             }
             if (stageCandidates.Count == 0) continue;
-            if (stageCandidates.Count > limit)
-                return new MusicBrainzSearchResult([], $"{stageCandidates.Count} structurally plausible editions exceed the configured candidate limit of {limit}");
-
             var orderedCandidates = stageCandidates.Values
                 .OrderByDescending(x => x.Score)
                 .ThenBy(x => x.Id)
+                .Take(limit)
                 .ToArray();
             var result = new List<MusicBrainzReleaseCandidate>(orderedCandidates.Length);
             foreach (var candidate in orderedCandidates)
             {
                 var release = await GetAsync(candidate.Id, cancellationToken).ConfigureAwait(false);
-                if (release is not null && release.Tracks.Count == files.Count)
+                if (release is not null && release.Tracks.Count >= files.Count)
                     result.Add(release with { SearchScore = candidate.Score });
             }
             if (result.Count != orderedCandidates.Length)
             {
                 return new MusicBrainzSearchResult([], "one or more MusicBrainz candidates lacked complete authoritative release or track data");
             }
-            return new MusicBrainzSearchResult(result, $"found {result.Count} complete edition candidate(s) with bounded stage '{stage.Label}'");
+            return new MusicBrainzSearchResult(result,
+                $"found {result.Count} bounded best-match candidate(s) from {stageCandidates.Count} structurally usable edition(s) with stage '{stage.Label}'");
         }
 
         var explanation = sawTrackMismatch
-            ? $"MusicBrainz returned releases, but none had exactly {files.Count} tracks"
+            ? $"MusicBrainz returned releases, but none had enough tracks to cover {files.Count} source file(s)"
             : "MusicBrainz returned no releases for the exact or normalized artist/title queries";
         return new MusicBrainzSearchResult([], explanation);
     }
@@ -162,7 +161,7 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
                 var id = RequiredGuid(item, "id");
                 if (id == Guid.Empty || !rawIds.Add(id))
                     throw new InvalidDataException("MusicBrainz release search returned a missing or duplicate release identity.");
-                if (SearchTrackCount(item) != trackCount) continue;
+                if (SearchTrackCount(item) < trackCount) continue;
                 candidates.Add(new SearchCandidate(
                     id,
                     item.TryGetProperty("score", out var score) && TryReadInt32(score, out var value) ? value : 0));
@@ -204,11 +203,22 @@ public sealed class MusicBrainzReleaseClient : IMusicBrainzReleaseClient
             if (titleOnly.All(x => !string.Equals(x.Query, query, StringComparison.Ordinal)))
                 titleOnly.Add(new SearchQuery($"title+tracks:{titleOnly.Count + 1}", query));
         }
+        var artistBestMatch = artistTitle.Concat(WithoutTrackCount(artistTitle)).ToArray();
+        var titleBestMatch = titleOnly.Concat(WithoutTrackCount(titleOnly)).ToArray();
         return
         [
-            new SearchQueryStage("artist+title+tracks", artistTitle),
-            new SearchQueryStage("title+tracks", titleOnly)
+            // Evaluate exact-count and partial-source possibilities together. Returning
+            // after an exact-count hit would prevent the model from comparing a single
+            // or EP against the full release named by a one-song/partial source.
+            new SearchQueryStage("artist+title-best-match", artistBestMatch),
+            new SearchQueryStage("title-best-match", titleBestMatch)
         ];
+
+        static IEnumerable<SearchQuery> WithoutTrackCount(IEnumerable<SearchQuery> queries) =>
+            queries.Select(x => new SearchQuery(
+                x.Label.Replace("+tracks", string.Empty, StringComparison.Ordinal),
+                Regex.Replace(x.Query, @"\s+AND tracks:\d+$", string.Empty, RegexOptions.CultureInvariant)));
+
     }
 
     private static IReadOnlyList<string> TextVariants(string value, bool stripSuffixes)

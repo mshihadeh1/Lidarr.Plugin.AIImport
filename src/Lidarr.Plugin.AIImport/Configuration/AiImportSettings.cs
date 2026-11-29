@@ -36,10 +36,10 @@ public sealed class AiImportSettings : IProviderConfig
     [FieldDefinition(8, Label = "Untracked Download Folders", Type = FieldType.Textbox, HelpText = "Optional. Absolute folders to scan for albums downloaded outside Lidarr (e.g. directly in the qBittorrent download path). Separate multiple folders with a pipe, comma, or newline. The 25 newest album folders are scanned per discovery.")]
     public string ScanRoots { get; set; } = string.Empty;
 
-    [FieldDefinition(9, Label = "YOLO Mode", Type = FieldType.Checkbox, HelpText = "Standing authorization for unattended imports. Missing releases may be resolved through MusicBrainz and added to Lidarr; complete verified mappings are approved, hardlink-imported, and reconciled automatically. Source, ownership, destination, hardlink, and post-import validation still fail closed.")]
+    [FieldDefinition(9, Label = "YOLO Mode", Type = FieldType.Checkbox, HelpText = "Standing authorization for autonomous best-match imports. The model chooses from verified Lidarr/MusicBrainz release and track IDs without confidence or cosmetic metadata gates, including one-song and partial sources when they can be mapped safely. Source identity, ownership, destination, one-to-one mapping, hardlink, and post-import validation still fail closed.")]
     public bool YoloMode { get; set; }
 
-    [FieldDefinition(10, Label = "MusicBrainz Candidate Limit", Type = FieldType.Number, Advanced = true, HelpText = "Maximum verified MusicBrainz releases fetched for a low-confidence album. Each release lookup is rate-limited and cached.")]
+    [FieldDefinition(10, Label = "MusicBrainz Candidate Limit", Type = FieldType.Number, Advanced = true, HelpText = "Maximum top-ranked verified MusicBrainz releases supplied to the model for best-match selection. Each release lookup is rate-limited and cached.")]
     public int MusicBrainzCandidateLimit { get; set; } = 5;
 
     [FieldDefinition(11, Label = "YOLO Root Folder ID", Type = FieldType.Number, HelpText = "Required when YOLO mode is enabled. The exact accessible Lidarr root-folder ID used for automatic library additions.")]

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Lidarr.Plugin.AIImport.Approval;
 using Lidarr.Plugin.AIImport.Filesystem;
 using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
@@ -14,6 +15,7 @@ internal enum ExistingImportClassification
 {
     Pending,
     AlreadyImported,
+    RolledBack,
     Indeterminate
 }
 
@@ -36,8 +38,15 @@ internal sealed class ImportedSourceReconciler
         _identities = identities;
     }
 
-    public ExistingImportClassification Classify(ManualImportItem source, string downloadId)
+    public ExistingImportClassification Classify(
+        ManualImportItem source,
+        string downloadId,
+        string? folderPath = null,
+        IReadOnlyList<AuditedImportSource>? audits = null)
     {
+        var audited = ClassifyByImportAudit(source, downloadId, folderPath, audits ?? []);
+        if (audited is not null) return audited.Value;
+        if (string.IsNullOrWhiteSpace(downloadId)) return ExistingImportClassification.Pending;
         var historyItems = _history.Find(downloadId, EntityHistoryEventType.TrackFileImported).ToArray();
         if (historyItems.Length > 100) return ExistingImportClassification.Indeterminate;
         var matches = historyItems
@@ -77,6 +86,84 @@ internal sealed class ImportedSourceReconciler
         {
             return ExistingImportClassification.Indeterminate;
         }
+    }
+
+    private ExistingImportClassification? ClassifyByImportAudit(
+        ManualImportItem source,
+        string downloadId,
+        string? folderPath,
+        IReadOnlyList<AuditedImportSource> audits)
+    {
+        var matches = audits.Where(audit =>
+                string.Equals(audit.Approved.SourcePath, source.Path, StringComparison.Ordinal) &&
+                string.Equals(audit.Reconciled.SourcePath, source.Path, StringComparison.Ordinal) &&
+                (string.IsNullOrWhiteSpace(downloadId)
+                    ? string.IsNullOrWhiteSpace(audit.DownloadId) &&
+                      string.Equals(audit.FolderPath, folderPath, StringComparison.Ordinal)
+                    : string.Equals(audit.DownloadId, downloadId, StringComparison.Ordinal) &&
+                      audit.FolderPath is null))
+            .ToArray();
+        if (matches.Length == 0) return null;
+        if (matches.Length != 1) return ExistingImportClassification.Indeterminate;
+
+        try
+        {
+            var audit = matches[0];
+            if (audit.Approved.Size != source.Size || audit.Reconciled.Size != source.Size ||
+                audit.Approved.IndexerFlags != source.IndexerFlags ||
+                audit.Reconciled.IndexerFlags != source.IndexerFlags ||
+                !JsonNode.DeepEquals(audit.Approved.Quality, ToJson(source.Quality)) ||
+                !JsonNode.DeepEquals(audit.Reconciled.Quality, ToJson(source.Quality)))
+                return ExistingImportClassification.Indeterminate;
+
+            var sourceBefore = _identities.InspectAsync(source.Path, CancellationToken.None).GetAwaiter().GetResult();
+            if (sourceBefore.Device != audit.Reconciled.SourceDevice ||
+                sourceBefore.Inode != audit.Reconciled.SourceInode || sourceBefore.Size != source.Size)
+                return ExistingImportClassification.Indeterminate;
+
+            if (audit.State == ApprovalState.RolledBack)
+            {
+                var sourceAfterRollback = _identities.InspectAsync(source.Path, CancellationToken.None).GetAwaiter().GetResult();
+                return sourceBefore == sourceAfterRollback
+                    ? ExistingImportClassification.RolledBack
+                    : ExistingImportClassification.Indeterminate;
+            }
+            if (audit.State != ApprovalState.Succeeded)
+                return ExistingImportClassification.Indeterminate;
+
+            if (!CurrentStateMatches(audit, source))
+                return ExistingImportClassification.Indeterminate;
+            var destination = _identities.InspectAsync(audit.Reconciled.ImportedPath, CancellationToken.None)
+                .GetAwaiter().GetResult();
+            if (!CurrentStateMatches(audit, source))
+                return ExistingImportClassification.Indeterminate;
+            var sourceAfter = _identities.InspectAsync(source.Path, CancellationToken.None).GetAwaiter().GetResult();
+            return sourceBefore == sourceAfter && sourceAfter.Device == destination.Device &&
+                sourceAfter.Inode == destination.Inode && destination.Size == source.Size
+                ? ExistingImportClassification.AlreadyImported
+                : ExistingImportClassification.Indeterminate;
+        }
+        catch (Exception exception) when (exception is ArgumentException or ApplicationException or InvalidDataException or
+            IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        {
+            return ExistingImportClassification.Indeterminate;
+        }
+    }
+
+    private bool CurrentStateMatches(AuditedImportSource audit, ManualImportItem source)
+    {
+        var evidence = audit.Reconciled;
+        var files = _mediaFiles.Get([evidence.TrackFileId]).Where(file => file.Id == evidence.TrackFileId).ToArray();
+        if (files.Length != 1) return false;
+        var file = files[0];
+        if (file.Artist?.Value?.Id <= 0 || file.AlbumId <= 0 ||
+            !string.Equals(file.Path, evidence.ImportedPath, StringComparison.Ordinal) ||
+            file.Size != source.Size || (int)file.IndexerFlags != source.IndexerFlags ||
+            !JsonNode.DeepEquals(ToJson(file.Quality), evidence.Quality))
+            return false;
+        var tracks = _tracks.GetTracks([evidence.TrackId]).Where(track => track.Id == evidence.TrackId).ToArray();
+        return tracks.Length == 1 && tracks[0].HasFile && tracks[0].TrackFileId == evidence.TrackFileId &&
+            tracks[0].AlbumId == file.AlbumId && tracks[0].Artist?.Value?.Id == file.Artist?.Value?.Id;
     }
 
     private ExistingImportClassification ClassifyByCurrentHardlinkIdentity(

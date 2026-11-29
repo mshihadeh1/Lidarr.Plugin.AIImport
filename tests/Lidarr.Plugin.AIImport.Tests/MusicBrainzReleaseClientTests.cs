@@ -9,18 +9,19 @@ namespace Lidarr.Plugin.AIImport.Tests;
 public sealed class MusicBrainzReleaseClientTests
 {
     [Test]
-    public async Task Enforces_the_candidate_limit_across_every_query_in_the_active_stage()
+    public async Task Candidate_limit_bounds_the_best_candidates_without_blocking_model_selection()
     {
         var exactId = Guid.NewGuid();
         var normalizedId = Guid.NewGuid();
         using var handler = new DelegateHandler(request =>
         {
-            Assert.That(request.RequestUri!.AbsolutePath, Does.EndWith("/release/"));
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/release/", StringComparison.Ordinal))
+                return ReleaseResponse(request.RequestUri, exactId);
             var query = Uri.UnescapeDataString(request.RequestUri.Query);
             if (query.Contains("release:\"LIMIT ROCKET (2026) [WEB FLAC 24／48]\"", StringComparison.Ordinal))
-                return SearchResponse(exactId, 2);
+                return SearchResponse(exactId, 2, 100);
             if (query.Contains("release:\"LIMIT ROCKET\"", StringComparison.Ordinal))
-                return SearchResponse(normalizedId, 2);
+                return SearchResponse(normalizedId, 2, 90);
             return JsonResponse("{\"count\":0,\"offset\":0,\"releases\":[]}");
         });
         using var http = new HttpClient(handler);
@@ -32,8 +33,50 @@ public sealed class MusicBrainzReleaseClientTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(result.Candidates, Is.Empty);
-            Assert.That(result.Explanation, Does.Contain("exceed the configured candidate limit of 1"));
+            Assert.That(result.Candidates, Has.Count.EqualTo(1));
+            Assert.That(result.Candidates[0].ReleaseMusicBrainzId, Is.EqualTo(exactId.ToString("D")));
+            Assert.That(result.Explanation, Does.Contain("bounded"));
+        });
+    }
+
+    [Test]
+    public async Task Falls_back_to_album_candidates_that_can_cover_a_single_song_source()
+    {
+        var releaseId = Guid.NewGuid();
+        var releaseGroupId = Guid.NewGuid();
+        var artistId = Guid.NewGuid();
+        var recordings = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        var queries = new List<string>();
+        using var handler = new DelegateHandler(request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/release/", StringComparison.Ordinal))
+            {
+                return JsonResponse($$$"""
+                    {"id":"{{{releaseId:D}}}","title":"Album","release-group":{"id":"{{{releaseGroupId:D}}}"},
+                     "artist-credit":[{"artist":{"id":"{{{artistId:D}}}","name":"BURNOUT SYNDROMES"}}],
+                     "media":[{"position":1,"tracks":[
+                       {"position":1,"title":"One","length":123000,"recording":{"id":"{{{recordings[0]:D}}}","title":"One"}},
+                       {"position":2,"title":"Two","length":124000,"recording":{"id":"{{{recordings[1]:D}}}","title":"Two"}}
+                     ]}]}
+                    """);
+            }
+
+            var query = Uri.UnescapeDataString(request.RequestUri.Query);
+            queries.Add(query);
+            if (query.Contains("tracks:1", StringComparison.Ordinal))
+                return JsonResponse("{\"count\":0,\"offset\":0,\"releases\":[]}");
+            return SearchResponse(releaseId, 2);
+        });
+        using var http = new HttpClient(handler);
+
+        var result = await new MusicBrainzReleaseClient(http, TimeProvider.System).SearchAsync(
+            [Source("one", "One", 1, "Album")], 5, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Candidates.Single().Tracks, Has.Count.EqualTo(2));
+            Assert.That(queries, Has.Some.Contains("tracks:1"));
+            Assert.That(queries, Has.Some.Not.Contains("tracks:"));
         });
     }
 
@@ -198,7 +241,20 @@ public sealed class MusicBrainzReleaseClientTests
         Content = new StringContent(json, Encoding.UTF8, "application/json")
     };
 
-    private static HttpResponseMessage SearchResponse(Guid releaseId, int tracks) => JsonResponse($$$"""
-        {"count":1,"offset":0,"releases":[{"id":"{{{releaseId:D}}}","score":100,"media":[{"track-count":{{{tracks}}}}]}]}
+    private static HttpResponseMessage SearchResponse(Guid releaseId, int tracks, int score = 100) => JsonResponse($$$"""
+        {"count":1,"offset":0,"releases":[{"id":"{{{releaseId:D}}}","score":{{{score}}},"media":[{"track-count":{{{tracks}}}}]}]}
         """);
+
+    private static HttpResponseMessage ReleaseResponse(Uri uri, Guid expectedId)
+    {
+        Assert.That(uri.AbsolutePath, Does.Contain(expectedId.ToString("D")));
+        return JsonResponse($$$"""
+            {"id":"{{{expectedId:D}}}","title":"LIMIT ROCKET","release-group":{"id":"{{{Guid.NewGuid():D}}}"},
+             "artist-credit":[{"artist":{"id":"{{{Guid.NewGuid():D}}}","name":"BURNOUT SYNDROMES"}}],
+             "media":[{"position":1,"tracks":[
+               {"position":1,"title":"One","length":123000,"recording":{"id":"{{{Guid.NewGuid():D}}}","title":"One"}},
+               {"position":2,"title":"Two","length":124000,"recording":{"id":"{{{Guid.NewGuid():D}}}","title":"Two"}}
+             ]}]}
+            """);
+    }
 }
