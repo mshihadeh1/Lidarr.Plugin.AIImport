@@ -660,7 +660,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
             bestRelease.AlbumId,
             bestRelease.Id,
             deterministic.Confidence,
-            $"YOLO mode: the best verified release was promoted to a proposed mapping (confidence {deterministic.Confidence.ToString("P0", CultureInfo.InvariantCulture)}). Review the mapping, then approve and execute.",
+            $"Best release mapping found (confidence {deterministic.Confidence.ToString("P0", CultureInfo.InvariantCulture)}). AI Import must revalidate it before submitting an import. No manual approval is needed.",
             deterministic.BestMappings);
         try
         {
