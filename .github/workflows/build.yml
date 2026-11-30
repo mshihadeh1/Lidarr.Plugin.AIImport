@@ -106,6 +106,9 @@ jobs:
       - name: Test native hardlink helper
         run: bash tests/native-hardlink-helper-tests.sh
 
+      - name: Test workspace import outcomes
+        run: node --test tests/workspace-outcomes.test.cjs
+
       - name: Rebuild and attest packaged native helper
         shell: bash
         run: |

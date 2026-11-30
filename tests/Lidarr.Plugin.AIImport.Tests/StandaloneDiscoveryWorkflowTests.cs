@@ -436,7 +436,7 @@ public sealed class StandaloneDiscoveryWorkflowTests
             Assert.That(result.YoloMode, Is.True);
             Assert.That(dto.Proposal.Status, Is.EqualTo(ProposalStatus.Proposed));
             Assert.That(dto.Proposal.ReleaseId, Is.EqualTo(101));
-            Assert.That(dto.Proposal.Explanation, Does.StartWith("YOLO mode:"));
+            Assert.That(dto.Proposal.Explanation, Does.Contain("No manual approval is needed."));
             Assert.That(dto.Proposal.Tracks, Has.Exactly(1).Items.Matches<TrackProposal>(x => x.TrackId == 1001));
             Assert.That(dto.UsedLlm, Is.False);
         });

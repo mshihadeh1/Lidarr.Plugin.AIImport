@@ -96,6 +96,7 @@
       panel.classList.toggle('hidden', !active);
     });
     if (updateHash) window.history.replaceState(null, '', `#${selected}`);
+    if (selected === 'imported' && provider) void loadHistory();
   }
 
   Object.entries(tabs).forEach(([name, [tab]]) => {
@@ -176,19 +177,27 @@
     activity.replaceChildren();
     const diagnosticGroups = renderDiagnosticGroups(diagnostics);
     if (diagnosticGroups) activity.appendChild(diagnosticGroups);
-    analyses.forEach(analysis => activity.appendChild(renderActivityAnalysis(analysis)));
+    const outcomes = new Map(diagnostics
+      .filter(item => String(item.message || '').startsWith('YOLO import '))
+      .map(item => [item.downloadId, item.message]));
+    analyses.forEach(analysis => activity.appendChild(renderActivityAnalysis(analysis, {
+      scanFinished: true, outcome: outcomes.get(analysis.analysisId)
+    })));
     if (!analyses.length && !diagnostics.length) activity.appendChild(element('div', 'No blocked albums or untracked download folders were found.', 'empty-state'));
   }
 
-  function renderActivityAnalysis(analysis) {
+  function renderActivityAnalysis(analysis, {scanFinished = false, outcome} = {}) {
     const status = String(analysis.proposal && analysis.proposal.status || 'observed');
     const eligible = status === 'proposed';
     const card = element('article', null, `card${eligible ? ' proposed' : ''}`);
     const heading = element('div', null, 'section-title');
     heading.appendChild(element('h2', analysis.title || 'Observed album'));
-    heading.appendChild(element('span', eligible ? 'Verified candidate' : 'No autonomous action', `badge ${eligible ? 'good' : 'warn'}`));
+    const label = outcome ? 'Import outcome' : eligible
+      ? (scanFinished ? 'Matched · no import recorded' : 'Match found') : 'No autonomous action';
+    heading.appendChild(element('span', label, `badge ${eligible && !scanFinished ? 'good' : 'warn'}`));
     card.appendChild(heading);
     card.appendChild(element('p', analysis.proposal && analysis.proposal.explanation || 'No autonomous decision detail was recorded.', 'muted'));
+    if (outcome) card.appendChild(element('p', outcome, 'statusline'));
     const source = analysis.folderPath || analysis.downloadId || 'unidentified source';
     card.appendChild(element('p', `${(analysis.files || []).length} source file${(analysis.files || []).length === 1 ? '' : 's'} · ${source}`, 'muted'));
     return card;
@@ -352,7 +361,10 @@
         const job = await action('discover-status');
         failures = 0;
         if (job.jobId && job.jobId !== jobId) jobId = job.jobId;
-        if (!renderDiscoveryJob(job)) return;
+        if (!renderDiscoveryJob(job)) {
+          void loadHistory();
+          return;
+        }
       } catch (error) {
         summary.textContent = `Discovery status unavailable: ${error.message}. The server-side job may still be running.`;
         summary.className = 'summary error';
@@ -419,11 +431,14 @@
     return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
   }
 
+  let historyRequest = 0;
   async function loadHistory() {
+    const request = ++historyRequest;
     history.replaceChildren(element('p', 'Loading durable import history…', 'muted'));
     try {
       const records = (await action('history') || []).slice()
         .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
+      if (request !== historyRequest) return;
       importedCount.textContent = String(records.length);
       history.replaceChildren();
       records.forEach(record => {
@@ -494,7 +509,9 @@
         history.appendChild(card);
       });
       if (!records.length) history.appendChild(element('div', 'No audited imports yet. Completed and rolled-back imports will appear here.', 'empty-state'));
-    } catch (error) { history.replaceChildren(element('p', `History unavailable: ${error.message}`, 'error')); }
+    } catch (error) {
+      if (request === historyRequest) history.replaceChildren(element('p', `History unavailable: ${error.message}`, 'error'));
+    }
   }
 
   async function initialize() {
