@@ -562,6 +562,42 @@ public sealed class ApprovalStore
         }
     }
 
+    public async Task<IReadOnlySet<string>> GetRejectedImportSourcesAsync(CancellationToken cancellationToken)
+    {
+        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var processLock = await AcquireProcessLockAsync(cancellationToken).ConfigureAwait(false);
+            var rejected = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var record in await ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                // An executing/indeterminate approval crossed the external mutation boundary. Keep
+                // its source out of every later unattended batch while reconciliation remains open.
+                // A cleanup attempt with an unknown outcome is likewise not safe to repeat.
+                if (record.State is not (ApprovalState.Executing or ApprovalState.Indeterminate) &&
+                    !(record.ActivityCleanupStartedAt is not null && record.ActivityCleanupCompletedAt is null))
+                    continue;
+                try
+                {
+                    var plan = record.Payload.Deserialize<ApprovedImportPlan>();
+                    if (plan is null) continue;
+                    if (!string.IsNullOrWhiteSpace(plan.DownloadId)) rejected.Add("queue:" + plan.DownloadId);
+                    else if (!string.IsNullOrWhiteSpace(plan.FolderPath)) rejected.Add("folder:" + plan.FolderPath);
+                }
+                catch (JsonException)
+                {
+                    // Malformed historical records are handled by their owning review surface; they
+                    // cannot identify a source precisely enough to suppress an unrelated download.
+                }
+            }
+            return rejected;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<ApprovalRecord>> GetReviewHistoryAsync(CancellationToken cancellationToken)
     {
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);

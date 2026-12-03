@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-3.0.1}"
+VERSION="${VERSION:-3.0.2-dev}"
 IMAGE="${DOTNET_IMAGE:-mcr.microsoft.com/dotnet/sdk@sha256:ff39a765f04619c8d146796fc09b38499ae5984f4a2a4c3a0a57d0022855daee}"
 CACHE_VOLUME="${NUGET_CACHE_VOLUME:-lidarr-ai-import-nuget}"
 
@@ -24,7 +24,10 @@ if [[ ! -f "$ROOT/vendor/Lidarr/src/NzbDrone.Core/Lidarr.Core.csproj" ]]; then
   git -C "$ROOT" submodule update --init --recursive
 fi
 
-rm -rf "$ROOT/artifacts"
+rm -rf \
+  "$ROOT/artifacts" \
+  "$ROOT/src/Lidarr.Plugin.AIImport/bin" "$ROOT/src/Lidarr.Plugin.AIImport/obj" \
+  "$ROOT/tests/Lidarr.Plugin.AIImport.Tests/bin" "$ROOT/tests/Lidarr.Plugin.AIImport.Tests/obj"
 mkdir -p "$ROOT/artifacts"
 bash "$ROOT/scripts/build-native-helper.sh" "$ROOT/artifacts/lidarr-hardlink-import"
 NATIVE_HELPER_SHA256="$(sha256sum "$ROOT/artifacts/lidarr-hardlink-import" | cut -d ' ' -f 1)"
@@ -40,8 +43,24 @@ docker run --rm \
   -w /src \
   "$IMAGE" sh -lc '
     set -eu
+    restore_ownership() {
+      for path in \
+        /src/artifacts \
+        /src/src/Lidarr.Plugin.AIImport/bin /src/src/Lidarr.Plugin.AIImport/obj \
+        /src/companion/Lidarr.AIImport.Companion/bin /src/companion/Lidarr.AIImport.Companion/obj \
+        /src/tests/Lidarr.Plugin.AIImport.Tests/bin /src/tests/Lidarr.Plugin.AIImport.Tests/obj \
+        /src/tests/Lidarr.AIImport.Companion.Tests/bin /src/tests/Lidarr.AIImport.Companion.Tests/obj \
+        /src/tools/AssemblyReferenceVerifier/bin /src/tools/AssemblyReferenceVerifier/obj \
+        /src/vendor/Lidarr/_output /src/vendor/Lidarr/_temp; do
+        if [ -e "$path" ]; then
+          chown -R "$HOST_UID:$HOST_GID" "$path"
+        fi
+      done
+    }
+    trap restore_ownership EXIT
     version_args="-p:PluginVersion=$PLUGIN_VERSION -p:PluginAssemblyVersion=$PLUGIN_ASSEMBLY_VERSION -p:NativeHelperSha256=$NATIVE_HELPER_SHA256"
     dotnet restore Lidarr.Plugin.AIImport.sln -m:1 --configfile NuGet.config -p:NuGetAudit=false -p:EnableAnalyzers=false $version_args
+    dotnet restore vendor/Lidarr/src/Lidarr.Http/Lidarr.Http.csproj -m:1 --configfile NuGet.config -p:NuGetAudit=false -p:EnableAnalyzers=false --force-evaluate
     dotnet restore tools/AssemblyReferenceVerifier/AssemblyReferenceVerifier.csproj --configfile NuGet.config -p:NuGetAudit=false
     dotnet build vendor/Lidarr/src/Lidarr.Http/Lidarr.Http.csproj -m:1 --no-restore --configuration Release --nologo \
       -p:NuGetAudit=false -p:EnableAnalyzers=false -p:AssemblyVersion=3.1.2.4913
@@ -53,18 +72,6 @@ docker run --rm \
     dotnet test tests/Lidarr.AIImport.Companion.Tests/Lidarr.AIImport.Companion.Tests.csproj -m:1 --no-restore --configuration Release --nologo --verbosity minimal -p:NuGetAudit=false -p:EnableAnalyzers=false $version_args
     dotnet run --project tools/AssemblyReferenceVerifier/AssemblyReferenceVerifier.csproj --configuration Release --no-restore -- \
       src/Lidarr.Plugin.AIImport/bin/Release/net8.0/Lidarr.Plugin.AIImport.dll "$PLUGIN_VERSION" "$PLUGIN_ASSEMBLY_VERSION" 3.1.2.4913
-    for path in \
-      /src/artifacts \
-      /src/src/Lidarr.Plugin.AIImport/bin /src/src/Lidarr.Plugin.AIImport/obj \
-      /src/companion/Lidarr.AIImport.Companion/bin /src/companion/Lidarr.AIImport.Companion/obj \
-      /src/tests/Lidarr.Plugin.AIImport.Tests/bin /src/tests/Lidarr.Plugin.AIImport.Tests/obj \
-      /src/tests/Lidarr.AIImport.Companion.Tests/bin /src/tests/Lidarr.AIImport.Companion.Tests/obj \
-      /src/tools/AssemblyReferenceVerifier/bin /src/tools/AssemblyReferenceVerifier/obj \
-      /src/vendor/Lidarr/_output /src/vendor/Lidarr/_temp; do
-      if [ -e "$path" ]; then
-        chown -R "$HOST_UID:$HOST_GID" "$path"
-      fi
-    done
   '
 
 cp "$ROOT/src/Lidarr.Plugin.AIImport/bin/Release/net8.0/Lidarr.Plugin.AIImport.dll" "$ROOT/artifacts/"

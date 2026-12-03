@@ -160,7 +160,7 @@ public sealed class StandaloneDiscoveryWorkflowTests
     }
 
     [Test]
-    public void Yolo_pending_result_stops_without_mutating_a_second_album()
+    public void Yolo_rejects_pending_album_and_processes_the_next_without_resubmitting_it()
     {
         var queue = new[]
         {
@@ -187,14 +187,42 @@ public sealed class StandaloneDiscoveryWorkflowTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(gateway.TrackedDownloadCalls, Is.EqualTo(1));
-            Assert.That(coordinator.Calls, Is.EqualTo(1));
-            Assert.That(result.Analyses, Has.Count.EqualTo(2));
-            Assert.That(result.UnresolvedMutation, Is.True);
-            Assert.That(result.PendingApprovalId, Is.EqualTo("approval-owned"));
-            Assert.That(result.PendingImportCommandId, Is.EqualTo(901));
-            Assert.That(result.Diagnostics.Single(x => x.Message.Contains("still running", StringComparison.Ordinal)).IndeterminateCount, Is.Zero);
+            Assert.That(coordinator.Calls, Is.EqualTo(2));
+            Assert.That(gateway.ManualImportDownloadIds, Is.EqualTo(new[] { "first", "second" }));
+            Assert.That(result.UnresolvedMutation, Is.False);
+            Assert.That(result.Diagnostics.Count(x => x.Message.Contains("rejected from unattended batches", StringComparison.Ordinal)), Is.EqualTo(2));
         });
+    }
+
+    [Test]
+    public void Yolo_clears_verified_first_download_before_scanning_the_next_album()
+    {
+        var first = new QueueCandidate(1, 10, "first", TrackedImportState.ImportFailed, "first");
+        var second = new QueueCandidate(2, 10, "second", TrackedImportState.ImportFailed, "second");
+        var gateway = new FakeGateway([first, second],
+            new Dictionary<string, IReadOnlyList<SourceFileCandidate>>
+            {
+                ["first"] = [Source("source-1")], ["second"] = [Source("source-2")]
+            },
+            new Dictionary<int, IReadOnlyList<ReleaseCandidate>> { [10] = [Release()] },
+            queueSnapshots: [[first, second], [first, second], [second]]);
+        gateway.ScanOverride = id => id == "first" && gateway.TrackedDownloadCalls > 1
+            ? new ManualImportScanResult([], 1, 0) : null;
+        var coordinator = new FakeYoloCoordinator(new YoloImportResult("analysis", "complete", "verified"));
+        coordinator.Next = analyses => analyses.Single().DownloadId == "first"
+            ? new YoloImportResult(analyses[0].AnalysisId, "complete", "verified")
+            : new YoloImportResult(analyses[0].AnalysisId, "pending", "submitted", "approval-next", 902);
+        using var temp = new TempDirectory();
+        var settings = Settings(); settings.YoloMode = true;
+
+        var result = new FailedImportDiscoveryWorkflow(gateway, new DeterministicMatcher(), null,
+            new StandaloneAnalysisStore(Path.Combine(temp.Path, "analyses.json")),
+            new FakeYoloAdder(), null!, coordinator).Discover(settings);
+
+        Assert.That(gateway.Events, Is.EqualTo(new[] { "scan:first", "clear:first", "scan:second" }));
+        Assert.That(coordinator.Calls, Is.EqualTo(2));
+        Assert.That(result.UnresolvedMutation, Is.False);
+        Assert.That(result.Diagnostics.Any(x => x.Message.Contains("rejected from unattended batches", StringComparison.Ordinal)), Is.True);
     }
 
     [Test]
@@ -705,6 +733,8 @@ public sealed class StandaloneDiscoveryWorkflowTests
         public List<int> ReleaseAlbumIds { get; } = [];
         public List<string> UntrackedScanFolders { get; } = [];
         public List<string> RemovedActivityDownloadIds { get; } = [];
+        public List<string> Events { get; } = [];
+        public Func<string, ManualImportScanResult?>? ScanOverride { get; set; }
         public int TrackedDownloadCalls { get; private set; }
         private readonly Dictionary<string, int> _untrackedCalls = new();
         public string Version => FailedImportDiscoveryWorkflow.CompatibleLidarrVersion;
@@ -722,6 +752,8 @@ public sealed class StandaloneDiscoveryWorkflowTests
         }
         public ManualImportScanResult GetManualImportScan(string downloadId)
         {
+            Events.Add("scan:" + downloadId);
+            if (ScanOverride?.Invoke(downloadId) is { } overridden) return overridden;
             var files = GetManualImports(downloadId);
             var scan = scanCounts is not null && scanCounts.TryGetValue(downloadId, out var counts)
                 ? new ManualImportScanResult(files, counts.Imported, counts.Indeterminate)
@@ -749,13 +781,18 @@ public sealed class StandaloneDiscoveryWorkflowTests
             ReleaseAlbumIds.Add(albumId);
             return releases.TryGetValue(albumId, out var value) ? value : [];
         }
-        public void RemoveVerifiedImportFromActivity(string downloadId) => RemovedActivityDownloadIds.Add(downloadId);
+        public void RemoveVerifiedImportFromActivity(string downloadId)
+        {
+            Events.Add("clear:" + downloadId);
+            RemovedActivityDownloadIds.Add(downloadId);
+        }
     }
 
     private sealed class FakeYoloCoordinator(YoloImportResult result) : IYoloImportCoordinator
     {
         public int Calls { get; private set; }
         public IReadOnlyList<AiImportAnalysisDto> Analyses { get; private set; } = [];
+        public Func<IReadOnlyList<AiImportAnalysisDto>, YoloImportResult>? Next { get; set; }
         public YoloImportResult? ProcessNext(
             IReadOnlyList<AiImportAnalysisDto> analyses,
             Action<AiImportJobProgress>? progress = null,
@@ -764,7 +801,7 @@ public sealed class StandaloneDiscoveryWorkflowTests
         {
             Calls++;
             Analyses = analyses;
-            return result with { AnalysisId = analyses[0].AnalysisId };
+            return Next?.Invoke(analyses) ?? (result with { AnalysisId = analyses[0].AnalysisId });
         }
     }
 

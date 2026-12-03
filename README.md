@@ -46,7 +46,7 @@ The plugin checks these settings again before authorization and command submissi
 
 ### From a GitHub release
 
-Install `Lidarr.Plugin.AIImport-v3.0.1.net8.0.zip` through Lidarr's plugin support, then restart Lidarr.
+Install `Lidarr.Plugin.AIImport-v3.0.2-dev.net8.0.zip` through Lidarr's plugin support, then restart Lidarr.
 
 ### Manual installation
 
@@ -68,7 +68,7 @@ Install `Lidarr.Plugin.AIImport-v3.0.1.net8.0.zip` through Lidarr's plugin suppo
    ```
 
 3. Restart Lidarr.
-4. Confirm **System → Plugins** reports `AI Import` version `3.0.1.0`.
+4. Confirm **System → Plugins** reports `AI Import` version `3.0.2.0`.
 5. Configure the exact Media Management settings listed above and restart Lidarr once more.
 
 ## Configure the LLM endpoint
@@ -95,9 +95,9 @@ Use **Test** before saving. Endpoint credentials remain in Lidarr's provider set
 
 ## Using the workspace
 
-Open **Settings → Connect → AI Import → Open AI Import Workspace**. **Activity** shows what the server is doing, including checks that prevent a duplicate import. **Imported** shows the plug-in’s audited import history and rollback controls. There is no per-album approval step in the workspace.
+Open **Settings → Connect → AI Import → Open AI Import Workspace**. **Activity** shows what the server is doing, including checks that prevent a duplicate import. **Imported** shows the plug-in’s audited import history and rollback controls. There is no per-album approval step in the workspace. In unattended mode, the plug-in revalidates and submits each eligible album as soon as its scan finishes, rather than waiting for the entire queue. It waits for verification before moving on. After exact reconciliation verifies every source, the plug-in removes the finished entry from both Lidarr Activity and the download client without deleting source data. Pending or indeterminate outcomes are rejected from later unattended batches rather than resubmitted.
 
-With unattended import enabled, the plug-in verifies existing imports before matching the remaining source files. The model selects from actual MusicBrainz/Lidarr candidates. The plug-in rechecks source identity, destination, and ownership before running Lidarr’s import command. It clears a tracked download from Activity only after verifying every source; it does not remove the download from the client. Rollback is limited to the plug-in’s recorded library hardlinks and matching track-file records, not original downloads. An unknown execution outcome must be reconciled, not resubmitted.
+With unattended import enabled, the plug-in verifies existing imports before matching the remaining source files. The model selects from actual MusicBrainz/Lidarr candidates. The plug-in rechecks source identity, destination, and ownership before running Lidarr’s import command. It clears a tracked download only after verifying every source, removes the completed download-client entry without deleting its data, and records the cleanup outcome. Rollback is limited to the plug-in’s recorded library hardlinks and matching track-file records, not original downloads. An unknown execution outcome is rejected from unattended import and may be reconciled, but it is never resubmitted automatically.
 
 ## Previous releases
 
@@ -154,7 +154,7 @@ v2.0.12 groups repetitive discovery notices into collapsible sections and keeps 
 
 ```bash
 git submodule update --init --recursive
-VERSION=3.0.1 ./scripts/build.sh
+VERSION=3.0.2-dev ./scripts/build.sh
 ```
 
 A dirty local verification build requires `ALLOW_DIRTY_BUILD=1` and intentionally does not claim a corresponding-source commit URL. Release packages must be produced from a clean tagged tree.

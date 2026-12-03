@@ -9,6 +9,35 @@ namespace Lidarr.Plugin.AIImport.Tests;
 public sealed class ApprovalStoreTests
 {
     [Test]
+    public async Task Pending_or_indeterminate_import_sources_are_durably_rejected_from_later_batches()
+    {
+        using var temp = new TempDirectory();
+        var store = new ApprovalStore(Path.Combine(temp.Path, "approvals.json"));
+        var plan = new ApprovedImportPlan(
+            "analysis", "download-1", 5, 10, 101, "safety",
+            [new ApprovedImportFile(
+                "source-1", 77, "/downloads/track.flac", 1001,
+                new JsonObject { ["quality"] = new JsonObject { ["id"] = 1 } },
+                0, "download-1", 123,
+                new FileIdentity(1, 2, 123, 1, 0, 1, 0, 0x1A4, 1000, 1000, 2))],
+            "/library");
+        var created = await store.CreateAsync("analysis", JsonSerializer.SerializeToElement(plan),
+            TimeSpan.FromMinutes(15), CancellationToken.None);
+        await store.BeginExecutionAsync(created.ApprovalId, created.Token, "analysis", CancellationToken.None);
+
+        var pending = await new ApprovalStore(Path.Combine(temp.Path, "approvals.json"))
+            .GetRejectedImportSourcesAsync(CancellationToken.None);
+        await store.CompleteAsync(created.ApprovalId, ApprovalState.Indeterminate, "unknown", CancellationToken.None);
+        var indeterminate = await store.GetRejectedImportSourcesAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pending, Does.Contain("queue:download-1"));
+            Assert.That(indeterminate, Does.Contain("queue:download-1"));
+        });
+    }
+
+    [Test]
     public async Task Persists_verified_activity_cleanup_outcome_on_the_owning_import_record()
     {
         using var temp = new TempDirectory();

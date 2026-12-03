@@ -102,10 +102,11 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
             var allDiagnostics = new List<AiImportDiscoveryDiagnostic>();
             var mutations = 0;
             var completedAlbums = 0;
+            var rejectedSources = new HashSet<string>(StringComparer.Ordinal);
             while (true)
             {
                 ThrowIfStopRequested(stopRequested);
-                var pass = DiscoverCore(settings, mutations < 25, progress, completedAlbums, stopRequested);
+                var pass = DiscoverCore(settings, mutations < 25, progress, completedAlbums, stopRequested, rejectedSources);
                 allDiagnostics.AddRange(pass.Result.Diagnostics);
                 if (!pass.Mutated)
                     return pass.Result with { Diagnostics = allDiagnostics.ToArray(), YoloContinuation = false };
@@ -114,7 +115,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                 if (mutations != 25) continue;
 
                 // Never expose the snapshot that preceded the final allowed mutation.
-                var fresh = DiscoverCore(settings, false, progress, completedAlbums, stopRequested).Result;
+                var fresh = DiscoverCore(settings, false, progress, completedAlbums, stopRequested, rejectedSources).Result;
                 allDiagnostics.AddRange(fresh.Diagnostics);
                 allDiagnostics.Add(new AiImportDiscoveryDiagnostic(
                     "yolo-batch", 0, 0,
@@ -133,7 +134,8 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
         bool allowMutation,
         Action<AiImportJobProgress>? progress,
         int completedAlbums,
-        Func<bool>? stopRequested)
+        Func<bool>? stopRequested,
+        HashSet<string> rejectedSources)
     {
         AiImportWorkflowDiagnostics.Info("discover", "started", detail: $"yolo={settings.YoloMode}");
         if (!string.Equals(_gateway.Version, CompatibleLidarrVersion, StringComparison.Ordinal))
@@ -143,7 +145,9 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
 
         Report(progress, "fresh-snapshot", "Scanning Lidarr's blocked and failed import queue", 10,
             completedAlbums: completedAlbums);
+        rejectedSources.UnionWith(_gateway.GetRejectedImportSources());
         var failed = _gateway.GetTrackedDownloads()
+            .Where(x => !rejectedSources.Contains("queue:" + x.DownloadId))
             .Where(x => x.State is TrackedImportState.ImportBlocked or TrackedImportState.ImportFailed ||
                         settings.YoloMode && x.State == TrackedImportState.Imported)
             .GroupBy(x => x.DownloadId, StringComparer.Ordinal)
@@ -162,6 +166,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
             var queuePercent = 12 + (failed.Length == 0 ? 0 : (failedIndex * 18 / failed.Length));
             Report(progress, "scanning-queue", $"Inspecting {item.Title}", queuePercent,
                 item.Title, 5, completedAlbums: completedAlbums);
+            AiImportAnalysisDto? candidate = null;
             try
             {
                 var scan = _gateway.GetManualImportScan(item.DownloadId);
@@ -174,12 +179,13 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                 if (analysis is not null)
                 {
                     analyses.Add(analysis);
+                    candidate = analysis;
                     ReportPreview(progress, analyses, diagnostics, settings.YoloMode,
                         Math.Max(queuePercent, 30), item.Title, completedAlbums);
                 }
                 else if (scan.FullyVerifiedForCleanup)
                 {
-                    if (settings.YoloMode && allowMutation)
+                    if (settings.YoloMode && allowMutation && !automationHalted)
                     {
                         ThrowIfStopRequested(stopRequested);
                         if (diagnostic is not null) diagnostics.Remove(diagnostic);
@@ -189,7 +195,7 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                             _gateway.RemoveVerifiedImportFromActivity(item.DownloadId);
                             diagnostics.Add(new AiImportDiscoveryDiagnostic(
                                 item.DownloadId, scan.AlreadyImportedCount, 0,
-                                "Removed the fully verified import from Lidarr activity without deleting download-client data; rediscovering from a fresh snapshot."));
+                                "Removed the fully verified import from Lidarr Activity and its download client without deleting source data; rediscovering from a fresh snapshot."));
                             _analysisStore?.Replace([]);
                             return (new AiImportDiscoverResult([], diagnostics.ToArray(), true), true, false);
                         }
@@ -212,76 +218,109 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                 // A download may disappear between the tracked-download snapshot and its manual-import scan.
                 // Skip only that stale item; never let it hide other independently reviewable candidates.
             }
+            if (candidate is not null && TryProcess(candidate) is { } outcome) return outcome;
         }
 
-        var folderAnalyses = ScanUntrackedFolders(settings, diagnostics, analyses, progress, completedAlbums, stopRequested);
-        analyses.AddRange(folderAnalyses);
+        foreach (var candidate in ScanUntrackedFolders(settings, diagnostics, progress, completedAlbums, stopRequested))
+        {
+            if (candidate.FolderPath is { } folder && rejectedSources.Contains("folder:" + folder)) continue;
+            analyses.Add(candidate);
+            ReportPreview(progress, analyses, diagnostics, settings.YoloMode, 50, candidate.Title, completedAlbums);
+            if (TryProcess(candidate) is { } outcome) return outcome;
+        }
 
-        Report(progress, "planning", "Checking verified albums for automatic processing", 60,
-            completedAlbums: completedAlbums);
         ThrowIfStopRequested(stopRequested);
-        var libraryOutcome = settings.YoloMode && allowMutation && !automationHalted
-            ? ApplyYoloMode(analyses, settings, diagnostics, progress, completedAlbums, stopRequested)
-            : YoloMutationOutcome.None;
-        if (libraryOutcome == YoloMutationOutcome.Mutated)
-        {
-            _analysisStore?.Replace([]);
-            return (new AiImportDiscoverResult([], diagnostics.ToArray(), true), true, false);
-        }
-        if (libraryOutcome == YoloMutationOutcome.Halted) automationHalted = true;
-
-        _analysisStore?.Replace(analyses.Select(x =>
-            new StoredStandaloneAnalysis(x.AnalysisId, x.DownloadId, x.Proposal)
-            {
-                FolderPath = x.FolderPath,
-                AutomatedOverride = x.AutomatedOverride
-            }).ToArray());
-        if (settings.YoloMode && allowMutation && !automationHalted && analyses.Count > 0 &&
-            _analysisStore is not null && _yoloCoordinator is not null)
-        {
-            Report(progress, "planning-import", "Selecting the next verified album", 62,
-                completedAlbums: completedAlbums);
-            var result = _yoloCoordinator.ProcessNext(analyses, progress, completedAlbums, stopRequested);
-            if (result is not null)
-            {
-                var unresolvedMutation = result.Status is "pending" or "indeterminate" or "reconciliation-failed";
-                diagnostics.Add(new AiImportDiscoveryDiagnostic(
-                    result.AnalysisId,
-                    0,
-                    string.Equals(result.Status, "indeterminate", StringComparison.Ordinal) ? 1 : 0,
-                    $"YOLO import {result.Status}: {result.Message}"));
-                if (string.Equals(result.Status, "complete", StringComparison.Ordinal))
-                {
-                    _analysisStore.Replace([]);
-                    return (new AiImportDiscoverResult([], diagnostics.ToArray(), true), true, true);
-                }
-                if (unresolvedMutation)
-                {
-                    return (new AiImportDiscoverResult(
-                        analyses.ToArray(), diagnostics.ToArray(), settings.YoloMode,
-                        UnresolvedMutation: true,
-                        PendingApprovalId: result.ApprovalId,
-                        PendingImportCommandId: result.CommandId), false, false);
-                }
-            }
-        }
-        Report(progress, "saving-results", "Saving AI Import results", 96,
-            completedAlbums: completedAlbums);
+        SaveAnalyses(analyses);
+        Report(progress, "saving-results", "Saving AI Import results", 96, completedAlbums: completedAlbums);
         AiImportWorkflowDiagnostics.Info(
             "discover", "completed", detail: $"queue={failed.Length};analyses={analyses.Count};diagnostics={diagnostics.Count}");
         return (new AiImportDiscoverResult(analyses.ToArray(), diagnostics.ToArray(), settings.YoloMode), false, false);
+
+        (AiImportDiscoverResult Result, bool Mutated, bool CompletedAlbum)? TryProcess(AiImportAnalysisDto candidate)
+        {
+            if (!settings.YoloMode || !allowMutation || automationHalted) return null;
+            ThrowIfStopRequested(stopRequested);
+            var sourceKey = candidate.FolderPath is { } folder ? "folder:" + folder : "queue:" + candidate.DownloadId;
+            if (rejectedSources.Contains(sourceKey)) return null;
+            var current = new List<AiImportAnalysisDto> { candidate };
+            switch (ApplyYoloMode(current, settings, diagnostics, progress, completedAlbums, stopRequested))
+            {
+                case YoloMutationOutcome.Mutated:
+                    _analysisStore?.Replace([]);
+                    return (new AiImportDiscoverResult([], diagnostics.ToArray(), true), true, false);
+                case YoloMutationOutcome.Halted:
+                    automationHalted = true;
+                    return null;
+            }
+
+            candidate = analyses[^1] = current[0];
+            if (_analysisStore is null || _yoloCoordinator is null || candidate.Proposal.Status != ProposalStatus.Proposed)
+                return null;
+
+            SaveAnalyses(current);
+            var result = _yoloCoordinator.ProcessNext(current, progress, completedAlbums, stopRequested);
+            if (result is null) return null;
+            diagnostics.Add(new AiImportDiscoveryDiagnostic(
+                result.AnalysisId, 0, result.Status == "indeterminate" ? 1 : 0,
+                $"YOLO import {result.Status}: {result.Message}"));
+            if (result.Status == "complete")
+            {
+                _analysisStore.Replace([]);
+                rejectedSources.Add(sourceKey);
+                if (!string.IsNullOrWhiteSpace(candidate.DownloadId))
+                {
+                    try
+                    {
+                        using var admission = AiImportMutationAdmission.Admit(stopRequested);
+                        _gateway.RemoveVerifiedImportFromActivity(candidate.DownloadId);
+                        diagnostics.Add(new AiImportDiscoveryDiagnostic(
+                            candidate.DownloadId, candidate.Files.Count, 0,
+                            "Post-reconciliation cleanup removed the fully verified album from its download client and Lidarr Activity without deleting source data."));
+                    }
+                    catch (AiImportStopRequestedException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        diagnostics.Add(new AiImportDiscoveryDiagnostic(
+                            candidate.DownloadId, candidate.Files.Count, 0,
+                            $"The import was verified, but post-reconciliation Activity cleanup was rejected: {exception.Message}"));
+                    }
+                }
+                return (new AiImportDiscoverResult([], diagnostics.ToArray(), true), true, true);
+            }
+            if (result.Status is "pending" or "indeterminate" or "reconciliation-failed")
+            {
+                rejectedSources.Add(sourceKey);
+                diagnostics.Add(new AiImportDiscoveryDiagnostic(
+                    candidate.DownloadId, 0, result.Status == "indeterminate" ? 1 : 0,
+                    "The uncertain import was rejected from unattended batches; reconciliation may continue, but this source will not be resubmitted."));
+                _analysisStore.Replace([]);
+                return (new AiImportDiscoverResult([], diagnostics.ToArray(), true), true, false);
+            }
+
+            if (result.Status == "approval-failed") rejectedSources.Add(sourceKey);
+            else automationHalted = true;
+            return null;
+        }
     }
 
-    private List<AiImportAnalysisDto> ScanUntrackedFolders(
+    private void SaveAnalyses(IEnumerable<AiImportAnalysisDto> analyses) =>
+        _analysisStore?.Replace(analyses.Select(x => new StoredStandaloneAnalysis(x.AnalysisId, x.DownloadId, x.Proposal)
+        {
+            FolderPath = x.FolderPath,
+            AutomatedOverride = x.AutomatedOverride
+        }).ToArray());
+
+    private IEnumerable<AiImportAnalysisDto> ScanUntrackedFolders(
         AiImportSettings settings,
         List<AiImportDiscoveryDiagnostic> diagnostics,
-        IReadOnlyList<AiImportAnalysisDto> queueAnalyses,
         Action<AiImportJobProgress>? progress,
         int completedAlbums,
         Func<bool>? stopRequested)
     {
         var roots = AiImportSettingsValidator.SplitScanRoots(settings.ScanRoots);
-        var analyses = new List<AiImportAnalysisDto>();
         foreach (var root in roots)
         {
             ThrowIfStopRequested(stopRequested);
@@ -316,30 +355,25 @@ public sealed class FailedImportDiscoveryWorkflow : IAiImportDiscoverWorkflow
                 var folderPercent = 34 + (capped.Length == 0 ? 0 : folderIndex * 16 / capped.Length);
                 Report(progress, "scanning-folders", $"Scanning {title}", folderPercent,
                     title, 5, completedAlbums: completedAlbums);
+                AiImportAnalysisDto? analysis = null;
                 try
                 {
                     var scan = _gateway.GetUntrackedManualImportScan(folder);
                     Report(progress, "matching", $"Matching {title} to Lidarr tracks", Math.Max(folderPercent, 50),
                         title, 20, 0, scan.Files.Count, completedAlbums);
-                    var analysis = AnalyzeScan(
+                    analysis = AnalyzeScan(
                         scan, string.Empty, folder, AiImportSourceKinds.Folder,
                         title, null, settings, out var diagnostic, progress, Math.Max(folderPercent, 50), completedAlbums);
                     if (diagnostic is not null) diagnostics.Add(diagnostic);
-                    if (analysis is not null)
-                    {
-                        analyses.Add(analysis);
-                        ReportPreview(progress, queueAnalyses.Concat(analyses).ToArray(), diagnostics,
-                            settings.YoloMode, Math.Max(folderPercent, 50), title, completedAlbums);
-                    }
                 }
                 catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException or InvalidDataException)
                 {
                     diagnostics.Add(new AiImportDiscoveryDiagnostic(folder, 0, 0,
                         $"Skipped {Path.GetFileName(folder)}: {exception.Message}"));
                 }
+                if (analysis is not null) yield return analysis;
             }
         }
-        return analyses;
     }
 
     internal static IEnumerable<string> EnumerateCandidateAlbumFolders(string root)

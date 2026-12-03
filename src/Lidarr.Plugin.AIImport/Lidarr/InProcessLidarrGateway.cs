@@ -26,6 +26,7 @@ public interface IInProcessLidarrGateway
         new(GetManualImports(downloadId), 0, 0);
     ManualImportScanResult GetUntrackedManualImportScan(string folderPath);
     IReadOnlyList<ReleaseCandidate> GetReleaseCandidates(int albumId);
+    IReadOnlySet<string> GetRejectedImportSources() => new HashSet<string>(StringComparer.Ordinal);
     void RemoveVerifiedImportFromActivity(string downloadId) =>
         throw new NotSupportedException("Verified activity cleanup is unavailable from this gateway.");
 }
@@ -40,7 +41,7 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
     private readonly IRuntimeInfo _runtimeInfo;
     private readonly IConfigFileProvider _config;
     private readonly ImportedSourceReconciler _importedSources;
-    private readonly IIgnoredDownloadService _ignoredDownloads;
+    private readonly IProvideDownloadClient _downloadClients;
     private readonly ApprovalStore _approvals;
 
     public InProcessLidarrGateway(
@@ -55,7 +56,7 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
         IHistoryService history,
         IMediaFileService mediaFiles,
         IFileIdentityProvider identities,
-        IIgnoredDownloadService ignoredDownloads,
+        IProvideDownloadClient downloadClients,
         ApprovalStore approvals)
     {
         _trackedDownloads = trackedDownloads;
@@ -66,7 +67,7 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
         _runtimeInfo = runtimeInfo;
         _config = config;
         _importedSources = new ImportedSourceReconciler(history, mediaFiles, tracks, identities);
-        _ignoredDownloads = ignoredDownloads;
+        _downloadClients = downloadClients;
         _approvals = approvals;
         new StandaloneStatePaths(appFolderInfo).ConfigureAuthorizationEnvironment();
     }
@@ -381,6 +382,9 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
         return result;
     }
 
+    public IReadOnlySet<string> GetRejectedImportSources() =>
+        _approvals.GetRejectedImportSourcesAsync(CancellationToken.None).GetAwaiter().GetResult();
+
     public void RemoveVerifiedImportFromActivity(string downloadId)
     {
         if (string.IsNullOrWhiteSpace(downloadId))
@@ -410,8 +414,12 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
         _approvals.BeginActivityCleanupAsync(downloadId, CancellationToken.None).GetAwaiter().GetResult();
         try
         {
-            if (!_ignoredDownloads.IgnoreDownload(current))
-                throw new InvalidOperationException("Lidarr refused to persist the ignored-download marker.");
+            var downloadClient = _downloadClients.Get(current.DownloadClient)
+                ?? throw new InvalidOperationException("The tracked download client is unavailable.");
+            downloadClient.RemoveItem(current.DownloadItem, false);
+            if (downloadClient.GetItems().Any(item =>
+                    string.Equals(item.DownloadId, downloadId, StringComparison.Ordinal)))
+                throw new InvalidOperationException("The download client still reports the verified item after removal.");
             _trackedDownloads.StopTracking(downloadId);
             if (LidarrDatabaseBusyRetry.Execute(() => _trackedDownloads.Find(downloadId)) is not null)
                 throw new InvalidOperationException("Lidarr still tracks the download after cleanup.");
@@ -430,7 +438,7 @@ public sealed class InProcessLidarrGateway : IInProcessLidarrGateway
         }
         _approvals.CompleteActivityCleanupAsync(
             downloadId, true,
-            "Ignored the verified download, stopped Lidarr tracking, and verified that the activity entry was absent without deleting download-client data.",
+            "Removed the verified item from its download client without deleting data, stopped Lidarr tracking, and verified that the activity entry was absent.",
             CancellationToken.None).GetAwaiter().GetResult();
     }
 
